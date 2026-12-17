@@ -1,20 +1,8 @@
-"""
-Temporal Perceptual Completion CAPTCHA.
+"""Experimental motion CAPTCHA for FastAPI.
 
-Six moving characters are partially hidden by two moving, opaque foreground
-objects. Each animation frame contains incomplete visual information. Across
-the sequence, different parts of the characters become visible, allowing a
-viewer to integrate fragments over time.
-
-FastAPI interface:
-    answer, animated_png = create_captcha()
-
-The output is an animated PNG (APNG) with the same 320 x 105 dimensions and
-image/png media type as the original application. No JavaScript, additional
-dependencies, or changes to main.py are required.
-
-This is an experimental perceptual challenge, not a guarantee of resistance
-to machine vision, video-capable AI, or automated multi-frame reconstruction.
+Default motion mode uses textured lettering and moving gaps. The original ribbon modes
+remain available as "advanced" and "balanced". Requires Pillow.
+No resistance to automated video analysis has been established.
 """
 
 from __future__ import annotations
@@ -27,13 +15,14 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageStat
 
-
+# includes characters that AI had the greatest difficulty to identify
+# this could be tested more...
 CHARACTERS = "PRVALMNTXY345"
 LENGTH = 6
 WIDTH = 320
 HEIGHT = 105
 SCALE = 2
-DEFAULT_DIFFICULTY = "advanced"
+DEFAULT_DIFFICULTY = "motion"
 RNG = secrets.SystemRandom()
 MAX_LAYOUT_ATTEMPTS = 32
 PALETTE_COLORS = 96
@@ -62,7 +51,7 @@ class Difficulty:
     min_mean_occlusion: float
     max_mean_occlusion: float
 
-    # Minimum cumulative visible glyph mass across all frames.
+    # Minimum repeatedly visible glyph mass across all frames.
     min_temporal_visibility: float
 
     band_width: tuple[float, float]
@@ -81,7 +70,7 @@ DIFFICULTIES = {
         max_occlusion=0.73,
         min_mean_occlusion=0.25,
         max_mean_occlusion=0.58,
-        min_temporal_visibility=0.94,
+        min_temporal_visibility=0.96,
         band_width=(9.5, 13.0),
         rotation=9,
         shear=0.07,
@@ -96,13 +85,13 @@ DIFFICULTIES = {
         max_occlusion=0.78,
         min_mean_occlusion=0.34,
         max_mean_occlusion=0.65,
-        min_temporal_visibility=0.94,
-        band_width=(13.5, 17.5),
-        rotation=13,
+        min_temporal_visibility=0.96,
+        band_width=(12.5, 15.0),
+        rotation=10,
         shear=0.12,
         position_jitter=3,
-        motion_x=2.5,
-        motion_y=4.5,
+        motion_x=1.5,
+        motion_y=3.0,
         frames=24,
         frame_ms=100,
     ),
@@ -335,13 +324,14 @@ def _validate_sequence(
     1. Every character is partly concealed in every frame.
     2. No character is excessively concealed in any frame.
     3. Each character has adequate mean concealment across the sequence.
-    4. The cumulative union of visible fragments exposes enough glyph detail.
+    4. The area visible in at least three frames exposes enough glyph detail.
 
     Cumulative masks are measured in glyph-local coordinates so character
     translation does not falsely count pixels as newly visible. Neither
     these masks nor the coverage statistics are sent to the browser.
     """
-    seen = [Image.new("L", glyph.mask.size, 0) for glyph in glyphs]
+    counts = [Image.new("L", glyph.mask.size, 0) for glyph in glyphs]
+    visible_unit = [1] + [0] * 255
     coverage_totals = [0.0] * len(glyphs)
     sequence = []
 
@@ -361,13 +351,16 @@ def _validate_sequence(
                 return None
 
             coverage_totals[i] += hidden_fraction
-            seen[i] = ImageChops.lighter(seen[i], visible)
+            counts[i] = ImageChops.add(counts[i], local.point(visible_unit))
 
         sequence.append(geometry)
 
     for i, glyph in enumerate(glyphs):
         mean = coverage_totals[i] / profile.frames
-        cumulative = _mass(seen[i]) / glyph.weight
+        # A glimpse in a single frame is too brief. Require at least
+        # three exposures per pixel, weighted by the original glyph alpha.
+        repeated = counts[i].point(lambda n: 255 if n >= 3 else 0)
+        cumulative = _mass(ImageChops.multiply(glyph.mask, repeated)) / glyph.weight
 
         if not profile.min_mean_occlusion <= mean <= profile.max_mean_occlusion:
             return None
@@ -381,7 +374,7 @@ def _background(palette: Palette) -> Image.Image:
     """Use a stable, lightly textured background to avoid animation flicker."""
     canvas = Image.new("RGB", (_px(WIDTH), _px(HEIGHT)), palette.background)
     draw = ImageDraw.Draw(canvas)
-    for _ in range(300):
+    for _ in range(80):
         x = RNG.randrange(canvas.width)
         y = RNG.randrange(canvas.height)
         draw.line(
@@ -422,7 +415,7 @@ def _render(
     for occluder, texture in zip(geometry.occluders, textures):
         # Depth cue: a subtle shadow beneath the opaque foreground object.
         shadow = ImageChops.offset(occluder.mask, 0, _px(1.0))
-        shadow = shadow.filter(ImageFilter.GaussianBlur(_px(0.75)))
+        shadow = shadow.filter(ImageFilter.BoxBlur(_px(0.75)))
         shadow = shadow.point(lambda value: round(value * 0.12))
         canvas.paste(palette.edge, (0, 0, *canvas.size), shadow)
 
@@ -435,6 +428,52 @@ def _render(
     return canvas.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
 
 
+def _motion_captcha(answer: str, palette: Palette) -> bytes:
+    """Stationary characters with moving ink texture and a narrow traveling gap."""
+    grid = (WIDTH // 2, (HEIGHT + 1) // 2)
+    def field() -> Image.Image:
+        return Image.frombytes("L", grid, secrets.token_bytes(grid[0] * grid[1]))
+
+    # Keep the background still to reduce visual distraction.
+    bg = field().point(lambda v: 1 if v < 99 else 0)
+    ink = field().point(lambda v: 3 if v < 135 else 2)
+    colors = [*palette.background, *_tone(palette.background, -70),
+              *_tone(palette.background, -45), *_tone(palette.ink[0], 45)]
+    stencil = Image.new("L", (WIDTH, HEIGHT))
+    phases = []
+    for i, ch in enumerate(answer):
+        glyph = _glyph(ch, i, DIFFICULTIES["balanced"], palette)
+        mask = glyph.mask.resize((round(glyph.mask.width / SCALE), 57),
+                                 Image.Resampling.LANCZOS)
+        mask = mask.point(lambda v: 255 if v >= 128 else 0)
+        x = round(WIDTH * (i + 0.5) / LENGTH - mask.width / 2)
+        stencil.paste(mask, (x, 24))
+        phases.append(RNG.uniform(0, math.tau))
+
+    def expand(image: Image.Image) -> Image.Image:
+        return image.resize((WIDTH, HEIGHT), Image.Resampling.NEAREST)
+
+    base = expand(bg)
+    frames = []
+    for index in range(24):
+        theta = math.tau * index / 24
+        visible = stencil.copy()
+        draw = ImageDraw.Draw(visible)
+        for i, phase in enumerate(phases):
+            left, right = round(i * WIDTH / LENGTH), round((i + 1) * WIDTH / LENGTH)
+            y = round(52 + 20 * math.sin(theta + phase))
+            draw.polygon([(left, y-10), (right, y-5), (right, y+10), (left, y+5)], fill=0)
+        texture = expand(ImageChops.offset(ink, round(5 * math.sin(theta)),
+                                          round(3 * math.cos(theta))))
+        frame = Image.composite(texture, base, visible)
+        frame.putpalette(colors)
+        frames.append(frame)
+    output = io.BytesIO()
+    frames[0].save(output, format="PNG", save_all=True, append_images=frames[1:],
+                   duration=120, loop=0, disposal=0, blend=0, bits=2)
+    return output.getvalue()
+
+
 def create_captcha(difficulty: str = DEFAULT_DIFFICULTY) -> tuple[str, bytes]:
     """
     Return (answer, animated PNG bytes).
@@ -443,6 +482,10 @@ def create_captcha(difficulty: str = DEFAULT_DIFFICULTY) -> tuple[str, bytes]:
     The answer is generated once and remains the same across all frames.
     Each complete character is inferred from complementary visible fragments.
     """
+    if difficulty == "motion":
+        answer = "".join(secrets.choice(CHARACTERS) for _ in range(LENGTH))
+        return answer, _motion_captcha(answer, RNG.choice(PALETTES))
+
     try:
         profile = DIFFICULTIES[difficulty]
     except KeyError as error:
@@ -497,6 +540,6 @@ def create_captcha(difficulty: str = DEFAULT_DIFFICULTY) -> tuple[str, bytes]:
         loop=0,
         disposal=0,
         blend=0,
-        compress_level=6,
+        compress_level=3,
     )
     return answer, output.getvalue()
