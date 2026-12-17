@@ -1,0 +1,1496 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="description"
+        content="Andrew Canepa, United States Air Force veteran and cybersecurity, software engineering, DevOps, vulnerability management, and security automation professional in Greater Sacramento.">
+    <meta name="theme-color" content="#0a101a">
+    <link rel="canonical" href="https://andrewcanepa.com/">
+    <link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20x%3D%220.75%22%20y%3D%220.75%22%20width%3D%2230.5%22%20height%3D%2230.5%22%20rx%3D%227%22%20fill%3D%22%2317343b%22%20stroke%3D%22%23437b7a%22%20stroke-width%3D%221.5%22%2F%3E%3Cpath%20d%3D%22M16%204.5%2026%208.5v7.3c0%205.6-4.1%209.5-10%2012-5.9-2.5-10-6.4-10-12V8.5Z%22%20fill%3D%22%230a101a%22%20stroke%3D%22%2367e8d0%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22%2F%3E%3Cpath%20d%3D%22m10.5%2012%205%204-5%204m8%200H22%22%20fill%3D%22none%22%20stroke%3D%22%2367e8d0%22%20stroke-width%3D%222.3%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E">
+    <meta property="og:title" content="Andrew Canepa | Cyber Operations & Software Engineering">
+    <meta property="og:description"
+        content="Professional portfolio in cybersecurity engineering, vulnerability management, DevOps, and enterprise automation.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://andrewcanepa.com/">
+    <title>Andrew Canepa | Cyber Operations & Software Engineering</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #0a101a;
+            --panel: #111c2b;
+            --panel2: #0d1725;
+            --line: #26384b;
+            --text: #e7eef6;
+            --muted: #a9bbce;
+            --accent: #67e8d0;
+            --blue: #93c5fd;
+            --radius: 16px;
+            --mono: ui-monospace, SFMono-Regular, Consolas, monospace
+        }
+
+        * {
+            box-sizing: border-box
+        }
+
+        html {
+            scroll-behavior: smooth;
+            scroll-padding-top: 94px
+        }
+
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            line-height: 1.65
+        }
+
+        a {
+            color: var(--accent);
+            text-decoration: none
+        }
+
+        a:hover {
+            text-decoration: underline
+        }
+
+        button {
+            font: inherit;
+            cursor: pointer
+        }
+
+        a:focus-visible,
+        button:focus-visible {
+            outline: 3px solid var(--accent);
+            outline-offset: 4px
+        }
+
+        h1,
+        h2,
+        h3,
+        p {
+            margin: 0
+        }
+
+        h1,
+        h2,
+        h3 {
+            line-height: 1.15
+        }
+
+        h1 {
+            font-size: clamp(3rem, 7vw, 5.6rem);
+            letter-spacing: -.065em
+        }
+
+        h2 {
+            font-size: clamp(2rem, 4vw, 3.1rem);
+            letter-spacing: -.045em
+        }
+
+        h3 {
+            font-size: 1.16rem;
+            letter-spacing: -.02em
+        }
+
+        p,
+        li {
+            color: var(--muted)
+        }
+
+        .wrap {
+            max-width: 1200px;
+            margin: auto;
+            padding: 0 30px
+        }
+
+        .skip {
+            position: absolute;
+            top: -100px;
+            left: 15px;
+            background: var(--accent);
+            color: #08151a;
+            padding: 10px;
+            z-index: 100
+        }
+
+        .skip:focus {
+            top: 10px
+        }
+
+        .nav {
+            position: sticky;
+            top: 0;
+            z-index: 20;
+            background: #0a101af5;
+            border-bottom: 1px solid var(--line);
+            backdrop-filter: blur(16px)
+        }
+
+        .nav-inner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 18px;
+            min-height: 72px
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            color: var(--text);
+            font-weight: 700;
+            white-space: nowrap
+        }
+
+        .mark {
+            display: grid;
+            place-items: center;
+            width: 36px;
+            height: 36px;
+            border: 1px solid #437b7a;
+            background: #17343b;
+            color: var(--accent);
+            border-radius: 9px;
+            font: 700 13px var(--mono)
+        }
+
+        .mark svg {
+            width: 22px;
+            height: 22px;
+            display: block
+        }
+
+        .nav-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 18px
+        }
+
+        .nav-links a {
+            font-size: .86rem;
+            color: var(--muted)
+        }
+
+        .menu {
+            display: none
+        }
+
+        .hero {
+            padding: 84px 0 48px;
+            background: radial-gradient(ellipse at 75% 10%, #16364580, transparent 55%)
+        }
+
+        .hero-grid {
+            display: grid;
+            grid-template-columns: 1.25fr 1fr;
+            gap: 42px;
+            align-items: center
+        }
+
+        .eyebrow,
+        .type {
+            font: 600 .73rem/1.5 var(--mono);
+            text-transform: uppercase;
+            letter-spacing: .11em;
+            color: var(--accent)
+        }
+
+        .hero .eyebrow {
+            margin-bottom: 17px
+        }
+
+        .hero h1 span {
+            color: var(--accent)
+        }
+
+        .subtitle {
+            font-size: clamp(1rem, 2vw, 1.35rem);
+            font-weight: 600;
+            color: var(--blue);
+            margin: 18px 0
+        }
+
+        .hero p {
+            max-width: 66ch
+        }
+
+        .buttons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 25px
+        }
+
+        .button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 11px 17px;
+            border-radius: 9px;
+            font-weight: 700;
+            font-size: .9rem;
+            border: 1px solid var(--line);
+            background: var(--panel);
+            color: var(--text)
+        }
+
+        .button.primary {
+            background: var(--accent);
+            color: #09201f;
+            border-color: var(--accent)
+        }
+
+        .button:hover {
+            filter: brightness(1.1);
+            text-decoration: none
+        }
+
+        .terminal {
+            border: 1px solid #365165;
+            border-radius: 16px;
+            background: #080f19;
+            overflow: hidden;
+            box-shadow: 0 24px 60px #0005
+        }
+
+        .terminal-bar {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            background: #172435;
+            border-bottom: 1px solid var(--line);
+            padding: 12px 16px;
+            color: var(--muted);
+            font: .75rem var(--mono)
+        }
+
+        .dot {
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: #6c8194
+        }
+
+        .dot:first-child {
+            background: #f18d82
+        }
+
+        .dot:nth-child(2) {
+            background: #f0c674
+        }
+
+        .dot:nth-child(3) {
+            background: #67d6a4
+        }
+
+        .terminal-bar span:last-child {
+            margin-left: 8px
+        }
+
+        .terminal-body {
+            padding: 23px;
+            font: .85rem/1.75 var(--mono);
+            overflow-wrap: anywhere
+        }
+
+        .command {
+            color: var(--accent);
+            margin-top: 13px
+        }
+
+        .command:first-child {
+            margin-top: 0
+        }
+
+        .terminal-body .out {
+            color: #d6e1ef;
+            display: block
+        }
+
+        .cursor {
+            display: inline-block;
+            background: var(--accent);
+            width: 8px;
+            height: 14px;
+            vertical-align: middle;
+            margin-left: 5px
+        }
+
+        .metrics {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            margin-top: 42px
+        }
+
+        .metric {
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            background: var(--panel2);
+            padding: 18px
+        }
+
+        .metric strong {
+            display: block;
+            color: var(--accent);
+            font-size: clamp(1.5rem, 3vw, 2.1rem);
+            line-height: 1.2;
+            letter-spacing: -.04em
+        }
+
+        .metric span {
+            font-size: .83rem;
+            color: var(--muted)
+        }
+
+        .section {
+            padding: 66px 0;
+            border-top: 1px solid var(--line)
+        }
+
+        .section-head {
+            max-width: 800px;
+            margin-bottom: 27px
+        }
+
+        .section-head h2 {
+            margin: 9px 0 12px
+        }
+
+        .section-head p {
+            max-width: 72ch
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 16px
+        }
+
+        .panel {
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 22px;
+            background: linear-gradient(150deg, var(--panel), var(--panel2));
+            min-width: 0
+        }
+
+        .panel h3 {
+            margin: 9px 0
+        }
+
+        .panel p {
+            font-size: .93rem;
+            margin-top: 10px
+        }
+
+        .meta {
+            color: var(--blue);
+            font-size: .86rem
+        }
+
+        .chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 7px;
+            margin-top: 16px
+        }
+
+        .chip {
+            font-size: .78rem;
+            padding: 4px 8px;
+            border: 1px solid #314558;
+            border-radius: 6px;
+            color: #cfdef0;
+            background: #152338;
+            overflow-wrap: anywhere
+        }
+
+        .filters {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 17px
+        }
+
+        .filter {
+            background: transparent;
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            color: var(--muted);
+            padding: 8px 13px;
+            font-size: .86rem
+        }
+
+        .filter[aria-pressed=true] {
+            background: #193e43;
+            color: var(--accent);
+            border-color: #4b8987
+        }
+
+        .count {
+            font-size: .85rem;
+            margin-bottom: 16px
+        }
+
+        .project {
+            display: flex;
+            flex-direction: column
+        }
+
+        .project .chips {
+            margin-top: auto;
+            padding-top: 15px
+        }
+
+        .text-link {
+            display: inline-block;
+            margin-top: 14px;
+            font-weight: 650;
+            font-size: .9rem
+        }
+
+        .project[hidden] {
+            display: none
+        }
+
+        .skill h3 {
+            margin-top: 0
+        }
+
+        .skill .chips {
+            margin-top: 12px
+        }
+
+        .timeline {
+            border-left: 1px solid var(--line);
+            margin-left: 5px;
+            padding-left: 24px
+        }
+
+        .group-title {
+            font-size: 1.3rem;
+            margin: 30px 0 18px;
+            color: var(--accent)
+        }
+
+        .group-title:first-child {
+            margin-top: 0
+        }
+
+        .role {
+            position: relative;
+            display: grid;
+            grid-template-columns: 190px minmax(0, 1fr);
+            gap: 22px;
+            padding: 22px 0;
+            border-bottom: 1px solid var(--line)
+        }
+
+        .role:before {
+            content: "";
+            position: absolute;
+            left: -29px;
+            top: 28px;
+            width: 9px;
+            height: 9px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 0 4px var(--bg)
+        }
+
+        .role-date {
+            font: .8rem/1.6 var(--mono);
+            color: var(--muted)
+        }
+
+        .role-body h3 {
+            margin-bottom: 7px
+        }
+
+        .role-body p {
+            margin: 12px 0;
+            font-size: .92rem
+        }
+
+        .role-body ul {
+            margin: 0;
+            padding-left: 19px;
+            font-size: .92rem
+        }
+
+        .role-body li+li {
+            margin-top: 6px
+        }
+
+        .degree {
+            padding: 26px
+        }
+
+        .degree .meta {
+            margin-top: 8px
+        }
+
+        .course-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+            margin-top: 20px
+        }
+
+        .course {
+            border: 1px solid var(--line);
+            background: var(--panel2);
+            border-radius: 9px;
+            padding: 13px
+        }
+
+        .course code {
+            color: var(--accent);
+            font-size: .8rem
+        }
+
+        .course strong {
+            display: block;
+            margin-top: 4px;
+            font-size: .94rem
+        }
+
+        .credentials {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 15px
+        }
+
+        .training {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-top: 16px
+        }
+
+        .training .panel {
+            padding: 16px
+        }
+
+        .training h3 {
+            font-size: .99rem;
+            margin-top: 0
+        }
+
+        .contact {
+            background: linear-gradient(135deg, #142b37, #102030);
+            border: 1px solid #35586a;
+            border-radius: 18px;
+            padding: 35px
+        }
+
+        .footer {
+            display: flex;
+            justify-content: space-between;
+            gap: 15px;
+            flex-wrap: wrap;
+            padding: 25px 0;
+            color: var(--muted);
+            font-size: .84rem;
+            border-top: 1px solid var(--line)
+        }
+
+        .small {
+            font-size: .82rem;
+            margin-top: 16px
+        }
+
+        .subhead {
+            margin-top: 28px;
+            margin-bottom: 13px
+        }
+
+        .repo-actions {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+            margin-bottom: 20px
+        }
+
+        .repo-actions .button:disabled {
+            opacity: .65;
+            cursor: wait
+        }
+
+        #repo-status {
+            font-size: .9rem
+        }
+
+        .repo-grid {
+            margin-top: 12px
+        }
+
+        @media(max-width:900px) {
+            .hero-grid {
+                grid-template-columns: 1fr;
+                gap: 28px
+            }
+
+            .grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr))
+            }
+
+            .nav-inner {
+                flex-wrap: wrap
+            }
+
+            .nav-links {
+                gap: 12px;
+                padding-bottom: 12px
+            }
+
+            .role {
+                grid-template-columns: 145px 1fr
+            }
+
+            .hero {
+                padding-top: 52px
+            }
+        }
+
+        @media(max-width:620px) {
+            .wrap {
+                padding: 0 18px
+            }
+
+            .nav-inner {
+                min-height: 60px
+            }
+
+            .nav-links {
+                width: 100%;
+                gap: 11px
+            }
+
+            .nav-links a {
+                font-size: .8rem
+            }
+
+            .hero {
+                padding: 40px 0 30px
+            }
+
+            .metrics {
+                grid-template-columns: repeat(2, 1fr);
+                margin-top: 26px
+            }
+
+            .grid,
+            .credentials,
+            .training,
+            .course-grid {
+                grid-template-columns: 1fr
+            }
+
+            .section {
+                padding: 42px 0
+            }
+
+            .role {
+                grid-template-columns: 1fr;
+                gap: 7px
+            }
+
+            .panel {
+                padding: 18px
+            }
+
+            .contact {
+                padding: 22px
+            }
+
+            .terminal-body {
+                font-size: .78rem
+            }
+
+            .nav.js-nav .menu {
+                display: block;
+                padding: 6px 11px;
+                border: 1px solid var(--line);
+                border-radius: 7px;
+                color: var(--text);
+                background: var(--panel)
+            }
+
+            .nav.js-nav .nav-links {
+                display: none
+            }
+
+            .nav.js-nav .nav-links.open {
+                display: flex
+            }
+        }
+
+        @media(prefers-reduced-motion:reduce) {
+            html {
+                scroll-behavior: auto
+            }
+        }
+
+        @media print {
+            body {
+                background: white;
+                color: black
+            }
+
+            .nav,
+            .buttons,
+            .filters,
+            .repo-actions,
+            .footer,
+            .terminal,
+            .skip {
+                display: none
+            }
+
+            p,
+            li,
+            .meta,
+            .role-date,
+            .eyebrow,
+            .type,
+            .metric span {
+                color: #222
+            }
+
+            .section {
+                padding: 20px 0
+            }
+
+            .panel,
+            .metric,
+            .course {
+                background: white;
+                border-color: #aaa;
+                break-inside: avoid
+            }
+
+            .metric strong,
+            .chip {
+                color: #111
+            }
+
+            .chip {
+                background: white
+            }
+
+            .hero {
+                padding: 20px 0;
+                background: white
+            }
+
+            .hero-grid {
+                display: block
+            }
+
+            .grid {
+                grid-template-columns: repeat(2, 1fr)
+            }
+
+            .role {
+                break-inside: avoid
+            }
+
+            .contact {
+                background: white
+            }
+
+            a {
+                color: #111
+            }
+        }
+
+        [hidden] {
+            display: none !important
+        }
+    </style>
+</head>
+
+<body><a class="skip" href="#main">Skip to content</a>
+    <header class="nav" id="nav">
+        <div class="wrap nav-inner"><a class="brand" href="#top"><span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><path d="M16 3.5 25.5 7.3v7c0 5.3-3.9 9-9.5 11.4-5.6-2.4-9.5-6.1-9.5-11.4v-7Z" fill="#0a101a" stroke="#67e8d0" stroke-width="2" stroke-linejoin="round"/><path d="m10.7 12 4.7 4-4.7 4m7.5 0H21" fill="none" stroke="#67e8d0" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>Andrew Canepa</a><button
+                class="menu" aria-expanded="false" aria-controls="nav-links" id="menu" type="button">Menu</button>
+            <nav class="nav-links" id="nav-links" aria-label="Main navigation"><a href="#about">About</a><a
+                    href="#projects">Projects</a><a href="#skills">Skills</a><a href="#experience">Experience</a><a
+                    href="#education">Education</a><a href="#credentials">Credentials</a><a href="#contact">Contact</a>
+            </nav>
+        </div>
+    </header>
+    <main id="main">
+        <div id="top" class="hero">
+            <div class="wrap">
+                <div class="hero-grid">
+                    <div>
+                        <div class="eyebrow">Cyber Operations & Engineering Portfolio</div>
+                        <h1>Andrew Canepa<span>.</span></h1>
+                        <div class="subtitle">Cybersecurity · Software Engineering · DevOps</div>
+                        <p>United States Air Force veteran with over 10 years of combined experience in information
+                            technology, software development, DevOps, security automation, and military operations. I
+                            engineer secure software and enterprise automation solutions that strengthen security and
+                            improve operational efficiency. CompTIA Security+ CE certified, with TS/SCI eligibility, and
+                            currently pursuing a BAS in Cyber Operations at the University of Arizona.</p>
+                        <div class="buttons"><a class="button primary" href="#projects">Explore my work</a><a
+                                class="button" href="https://github.com/accanepa">GitHub profile ↗</a><a class="button"
+                                href="https://www.linkedin.com/in/andrew-canepa">LinkedIn ↗</a></div>
+                    </div>
+                    <div class="terminal" aria-label="Professional profile">
+                        <div class="terminal-bar"><span class="dot"></span><span class="dot"></span><span
+                                class="dot"></span><span>profile@portfolio: ~</span></div>
+                        <div class="terminal-body">
+                            <div class="command">❯ whoami</div><span class="out">Andrew Canepa</span>
+                            <div class="command">❯ cat focus.txt</div><span class="out">Security
+                                engineering<br>Vulnerability management<br>Secure software & DevOps<br>Enterprise
+                                automation</span>
+                            <div class="command">❯ cat education.txt</div><span class="out">BAS in Cyber
+                                Operations<br>Defense and Forensics<br>Expected: December 2027</span>
+                            <div class="command">❯ cat credentials.txt</div><span class="out">TS/SCI
+                                eligibility<br>CompTIA Security+ CE · A+ CE<br>Greater Sacramento, California</span>
+                            <div class="command">❯ <span class="cursor" aria-hidden="true"></span></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="metrics">
+                    <div class="metric"><strong>70,000+</strong><span>Security patches deployed</span></div>
+                    <div class="metric"><strong>750+</strong><span>Enterprise systems patched</span></div>
+                    <div class="metric"><strong>24,000+</strong><span>Personnel hours saved in three months</span></div>
+                    <div class="metric"><strong>30</strong><span>Personnel led during enterprise migration</span></div>
+                </div>
+                <p class="small">Selected accomplishments from United States Air Force experience.</p>
+            </div>
+        </div>
+        <div class="wrap">
+            <section id="about" class="section">
+                <div class="section-head">
+                    <div class="eyebrow">01 / About</div>
+                    <h2>Security through engineering.</h2>
+                    <p>My experience combines enterprise cybersecurity, software development, automation, and technical
+                        leadership across military and civilian environments.</p>
+                </div>
+                <div class="grid">
+                    <article class="panel">
+                        <div class="type">01</div>
+                        <h3>Cybersecurity &amp; Vulnerability Management</h3>
+                        <p>Enterprise patch management, vulnerability assessment and remediation, STIG compliance,
+                            system hardening, and security reporting.</p>
+                    </article>
+                    <article class="panel">
+                        <div class="type">02</div>
+                        <h3>Software Engineering &amp; DevOps</h3>
+                        <p>Secure software development, Python and PowerShell automation, CI/CD, infrastructure
+                            configuration, and secure release workflows.</p>
+                    </article>
+                    <article class="panel">
+                        <div class="type">03</div>
+                        <h3>Digital Forensics &amp; Intelligence</h3>
+                        <p>Academic and technical development in digital investigations, forensic imaging, offensive and
+                            defensive security, and threat intelligence.</p>
+                    </article>
+                </div>
+            </section>
+            <section id="projects" class="section">
+                <div class="section-head">
+                    <div class="eyebrow">02 / Portfolio</div>
+                    <h2>Selected technical work.</h2>
+                    <p>Professional achievements, volunteer contributions, academic coursework, and public
+                        documentation. Employer project source code is not published here.</p>
+                </div>
+                <div class="filters" id="filters" hidden><button class="filter" type="button" data-filter="all"
+                        aria-pressed="true">All projects</button><button class="filter" type="button"
+                        data-filter="cybersecurity" aria-pressed="false">Cybersecurity</button><button class="filter"
+                        type="button" data-filter="engineering" aria-pressed="false">Engineering</button><button
+                        class="filter" type="button" data-filter="forensics"
+                        aria-pressed="false">Forensics</button><button class="filter" type="button"
+                        data-filter="professional" aria-pressed="false">Professional</button><button class="filter"
+                        type="button" data-filter="volunteer" aria-pressed="false">Volunteer</button><button
+                        class="filter" type="button" data-filter="coursework"
+                        aria-pressed="false">Coursework</button><button class="filter" type="button"
+                        data-filter="repository" aria-pressed="false">Public repositories</button></div>
+                <p class="count" id="project-count" aria-live="polite">Showing all 18 projects.</p>
+                <div class="grid" id="project-grid">
+                    <article class="panel project" data-tags="cybersecurity engineering professional"><span
+                            class="type">Professional</span>
+                        <h3>Enterprise Patching Automation</h3>
+                        <div class="meta">United States Air Force</div>
+                        <p>Asynchronous PowerShell patching service that deployed over 70,000 patches across 750+
+                            systems.</p>
+                        <div class="chips"><span class="chip">PowerShell</span><span class="chip">ACAS</span><span
+                                class="chip">Patch Management</span></div>
+                    </article>
+                    <article class="panel project" data-tags="cybersecurity engineering professional"><span
+                            class="type">Professional</span>
+                        <h3>Automated Vulnerability Remediation</h3>
+                        <div class="meta">United States Air Force</div>
+                        <p>Automated remediation that saved over 24,000 personnel hours in three months and achieved a
+                            reported ACAS Vulnerability Index of 1.0.</p>
+                        <div class="chips"><span class="chip">ACAS</span><span class="chip">Automation</span><span
+                                class="chip">Remediation</span></div>
+                    </article>
+                    <article class="panel project" data-tags="cybersecurity engineering professional"><span
+                            class="type">Professional</span>
+                        <h3>STIG Configuration Automation</h3>
+                        <div class="meta">Booz Allen Hamilton</div>
+                        <p>Implemented security configuration requirements across IIS and three browsers using
+                            PowerShell DSC, achieving 100% compliance within the implemented scope.</p>
+                        <div class="chips"><span class="chip">PowerShell DSC</span><span class="chip">STIG</span><span
+                                class="chip">Hardening</span></div>
+                    </article>
+                    <article class="panel project" data-tags="cybersecurity engineering professional"><span
+                            class="type">Professional</span>
+                        <h3>Zero Trust Policy Automation</h3>
+                        <div class="meta">Booz Allen Hamilton</div>
+                        <p>Python Flask proof of concept for automated dynamic policy token creation in HashiCorp Vault
+                            and Consul.</p>
+                        <div class="chips"><span class="chip">Python</span><span class="chip">Flask</span><span
+                                class="chip">Vault</span><span class="chip">Consul</span></div>
+                    </article>
+                    <article class="panel project" data-tags="cybersecurity engineering professional"><span
+                            class="type">Professional</span>
+                        <h3>Vulnerability Reporting</h3>
+                        <div class="meta">United States Air Force</div>
+                        <p>Developed a synchronized reporting tool that generated ACAS formatted vulnerability reports
+                            to accelerate analysis.</p>
+                        <div class="chips"><span class="chip">ACAS</span><span class="chip">Reporting</span><span
+                                class="chip">Automation</span></div>
+                    </article>
+                    <article class="panel project" data-tags="engineering professional"><span
+                            class="type">Professional</span>
+                        <h3>CI/CD Release Monitoring</h3>
+                        <div class="meta">Booz Allen Hamilton</div>
+                        <p>Developed an enterprise monitoring solution with GitLab CI/CD, Artifactory, and Grafana.</p>
+                        <div class="chips"><span class="chip">GitLab CI/CD</span><span
+                                class="chip">Artifactory</span><span class="chip">Grafana</span></div>
+                    </article>
+                    <article class="panel project" data-tags="engineering professional"><span
+                            class="type">Professional</span>
+                        <h3>Secure Release Package Transfer</h3>
+                        <div class="meta">Booz Allen Hamilton</div>
+                        <p>Automated the transfer of compressed release packages into an isolated network to support
+                            secure deployments.</p>
+                        <div class="chips"><span class="chip">DevOps</span><span class="chip">Release Automation</span>
+                        </div>
+                    </article>
+                    <article class="panel project" data-tags="cybersecurity engineering professional"><span
+                            class="type">Professional</span>
+                        <h3>Enterprise Windows Modernization</h3>
+                        <div class="meta">United States Air Force</div>
+                        <p>Directed a team of 30 through a 5,000 system Windows 10 upgrade and developed a profile
+                            migration script for over 800 classified systems.</p>
+                        <div class="chips"><span class="chip">Windows 10</span><span class="chip">PowerShell</span><span
+                                class="chip">Remediation</span></div>
+                    </article>
+                    <article class="panel project" data-tags="cybersecurity engineering volunteer"><span
+                            class="type">Volunteer</span>
+                        <h3>Vulnerability Tracking Integration</h3>
+                        <div class="meta">Bayside Church</div>
+                        <p>Integrated IPAM data for vulnerability tracking and remediation, alongside Python automation.
+                        </p>
+                        <div class="chips"><span class="chip">Python</span><span class="chip">IPAM</span><span
+                                class="chip">Selenium</span><span class="chip">NumPy</span></div>
+                    </article>
+                    <article class="panel project" data-tags="engineering volunteer"><span class="type">Volunteer</span>
+                        <h3>Active Directory &amp; Technical Training</h3>
+                        <div class="meta">1Tech4U</div>
+                        <p>Configured an Active Directory domain, developed PowerShell training, and instructed device
+                            upgrades.</p>
+                        <div class="chips"><span class="chip">Active Directory</span><span class="chip">Windows
+                                Server</span><span class="chip">PowerShell</span></div>
+                    </article>
+                    <article class="panel project" data-tags="engineering professional"><span
+                            class="type">Professional</span>
+                        <h3>Business Workflow Automation</h3>
+                        <div class="meta">Estate Planning Solutions</div>
+                        <p>Automated appointment reminders and SMS notifications, optimized Monday.com dashboards, and
+                            developed instructional content with Synthesia.</p>
+                        <div class="chips"><span class="chip">Calendly</span><span class="chip">Monday.com</span><span
+                                class="chip">Synthesia</span></div>
+                    </article>
+                    <article class="panel project" data-tags="engineering cybersecurity repository"><span
+                            class="type">Public repository</span>
+                        <h3>PowerShell Documentation</h3>
+                        <div class="meta">Public GitHub repository</div>
+                        <p>Public scripting examples and technical documentation for Windows administration, automation,
+                            and cybersecurity.</p>
+                        <div class="chips"><span class="chip">PowerShell</span><span class="chip">Documentation</span>
+                        </div><a class="text-link" href="https://github.com/accanepa/PowerShell">View repository <span
+                                aria-hidden="true">↗</span></a>
+                    </article>
+                    <article class="panel project" data-tags="coursework cybersecurity"><span
+                            class="type">Coursework</span>
+                        <h3>Cyber Warfare</h3>
+                        <div class="meta">University of Arizona</div>
+                        <p>Offensive and defensive cybersecurity operations and penetration testing.</p>
+                        <div class="chips"><span class="chip">CYBV 480</span></div><a class="text-link"
+                            href="https://github.com/accanepa/CYBR-480-Cyber-Warfare">View repository <span
+                                aria-hidden="true">↗</span></a>
+                    </article>
+                    <article class="panel project" data-tags="coursework cybersecurity"><span
+                            class="type">Coursework</span>
+                        <h3>Wireless Networking and Security</h3>
+                        <div class="meta">University of Arizona</div>
+                        <p>Wireless networking, cellular communications, and mobile security.</p>
+                        <div class="chips"><span class="chip">CYBV 479</span></div>
+                    </article>
+                    <article class="panel project" data-tags="coursework cybersecurity engineering"><span
+                            class="type">Coursework</span>
+                        <h3>Violent Python</h3>
+                        <div class="meta">University of Arizona</div>
+                        <p>Python programming and cybersecurity automation.</p>
+                        <div class="chips"><span class="chip">CYBR 473</span></div>
+                    </article>
+                    <article class="panel project" data-tags="coursework cybersecurity"><span
+                            class="type">Coursework</span>
+                        <h3>Cyber Threat Intelligence</h3>
+                        <div class="meta">University of Arizona</div>
+                        <p>Threat actor analysis, intelligence collection, and reporting.</p>
+                        <div class="chips"><span class="chip">CYBR 435</span></div>
+                    </article>
+                    <article class="panel project" data-tags="coursework cybersecurity forensics"><span
+                            class="type">Coursework</span>
+                        <h3>Cyber Investigations and Forensics</h3>
+                        <div class="meta">University of Arizona</div>
+                        <p>Digital evidence acquisition, preservation, recovery, and analysis.</p>
+                        <div class="chips"><span class="chip">CYBV 388</span></div><a class="text-link"
+                            href="https://github.com/accanepa/CYBR-388-Cyber-Investigations-and-Forensics">View
+                            repository <span aria-hidden="true">↗</span></a>
+                    </article>
+                    <article class="panel project" data-tags="coursework cybersecurity engineering"><span
+                            class="type">Coursework</span>
+                        <h3>Introduction to Security Programming II</h3>
+                        <div class="meta">University of Arizona</div>
+                        <p>x86 assembly and security programming.</p>
+                        <div class="chips"><span class="chip">CYBV 311</span></div>
+                    </article>
+                </div>
+            </section>
+            <section id="skills" class="section">
+                <div class="section-head">
+                    <div class="eyebrow">03 / Technical toolkit</div>
+                    <h2>Skills and technologies.</h2>
+                    <p>Technical capabilities organized by discipline, aligned with my professional resume.</p>
+                </div>
+                <div class="grid">
+                    <article class="panel skill">
+                        <h3>Programming and Scripting</h3>
+                        <div class="chips"><span class="chip">Python</span><span class="chip">PowerShell</span><span
+                                class="chip">Bash</span><span class="chip">C</span><span class="chip">Assembly
+                                (x86)</span></div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>Development Frameworks and Libraries</h3>
+                        <div class="chips"><span class="chip">.NET</span><span class="chip">Flask</span><span
+                                class="chip">Selenium</span><span class="chip">NumPy</span></div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>DevOps and CI/CD</h3>
+                        <div class="chips"><span class="chip">Git</span><span class="chip">GitHub</span><span
+                                class="chip">GitLab</span><span class="chip">Azure DevOps</span><span
+                                class="chip">CircleCI</span><span class="chip">Docker</span><span class="chip">JFrog
+                                Artifactory</span></div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>Security Engineering</h3>
+                        <div class="chips"><span class="chip">Security Automation</span><span class="chip">Secure
+                                Software Development</span><span class="chip">Zero Trust</span><span class="chip">STIG
+                                Compliance</span><span class="chip">System Hardening</span></div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>Infrastructure Management</h3>
+                        <div class="chips"><span class="chip">VMware</span><span class="chip">Active
+                                Directory</span><span class="chip">MECM</span><span class="chip">PowerShell
+                                DSC</span><span class="chip">CloudBolt</span><span class="chip">HashiCorp
+                                Vault</span><span class="chip">HashiCorp Consul</span></div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>Vulnerability Management</h3>
+                        <div class="chips"><span class="chip">ACAS</span><span class="chip">Nessus</span><span
+                                class="chip">Vulnerability Assessment</span><span class="chip">Risk
+                                Assessment</span><span class="chip">Vulnerability Remediation</span><span
+                                class="chip">Patch Management</span><span class="chip">Vulnerability Reporting</span>
+                        </div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>Security Monitoring</h3>
+                        <div class="chips"><span class="chip">Security Onion</span><span
+                                class="chip">Grafana</span><span class="chip">Wireshark</span></div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>Offensive Security</h3>
+                        <div class="chips"><span class="chip">Nmap</span><span class="chip">SQLmap</span><span
+                                class="chip">NetExec</span><span class="chip">BloodHound CE</span><span
+                                class="chip">Mimikatz</span><span class="chip">Hashcat</span><span
+                                class="chip">Impacket</span><span class="chip">Sliver C2</span></div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>Digital Forensics</h3>
+                        <div class="chips"><span class="chip">Autopsy</span><span class="chip">RegRipper</span><span
+                                class="chip">Volatility</span><span class="chip">EXIF Metadata Analysis</span><span
+                                class="chip">Forensic Imaging</span></div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>Cyber Threat Intelligence</h3>
+                        <div class="chips"><span class="chip">Threat Actor Analysis</span><span
+                                class="chip">Intelligence Collection</span><span class="chip">TTP Analysis</span><span
+                                class="chip">Intelligence Reporting</span></div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>Web Technologies</h3>
+                        <div class="chips"><span class="chip">HTML</span><span class="chip">RESTful APIs</span><span
+                                class="chip">JSON</span><span class="chip">XML</span><span class="chip">YAML</span><span
+                                class="chip">Markdown</span></div>
+                    </article>
+                    <article class="panel skill">
+                        <h3>Operating Systems</h3>
+                        <div class="chips"><span class="chip">Windows</span><span class="chip">Windows
+                                Server</span><span class="chip">Debian</span><span class="chip">Ubuntu</span><span
+                                class="chip">Kali Linux</span><span class="chip">macOS</span><span
+                                class="chip">iOS</span><span class="chip">Android</span></div>
+                    </article>
+                </div>
+            </section>
+            <section id="experience" class="section">
+                <div class="section-head">
+                    <div class="eyebrow">04 / Background</div>
+                    <h2>Professional experience.</h2>
+                    <p>Military leadership, defense contracting, software engineering, consulting, and volunteer
+                        technical work.</p>
+                </div>
+                <div class="timeline">
+                    <h3 class="group-title">Civilian & volunteer experience</h3>
+                    <article class="role">
+                        <div class="role-date">June 2025 to Present</div>
+                        <div class="role-body">
+                            <h3>Technical Consultant</h3>
+                            <div class="meta">Estate Planning Solutions · Reno, NV</div>
+                            <p>Provide technical consulting, business process automation, technology integration, and
+                                technical support to improve workflow efficiency, client communications, and business
+                                operations.</p>
+                            <ul>
+                                <li>Automated appointment scheduling with Calendly, integrating SMS notifications and
+                                    reminders.</li>
+                                <li>Optimized Monday.com dashboards to streamline client workflows.</li>
+                                <li>Developed instructional videos using Synthesia and text to speech technology to
+                                    communicate questionnaire content.</li>
+                                <li>Provided technical support and assisted with technology evaluation and procurement.
+                                </li>
+                            </ul>
+                        </div>
+                    </article>
+                    <article class="role">
+                        <div class="role-date">November 2024 to Present</div>
+                        <div class="role-body">
+                            <h3>IT Consultant, Volunteer</h3>
+                            <div class="meta">1Tech4U · Greater Sacramento, CA</div>
+                            <p>Provide IT consulting, infrastructure management, system administration, technical
+                                support, and technology training to local businesses and individuals.</p>
+                            <ul>
+                                <li>Integrated wireless infrastructure, TrackMan hardware, and software for business
+                                    operations.</li>
+                                <li>Built and configured an Active Directory domain with user accounts and Windows 11
+                                    and Windows Server systems.</li>
+                                <li>Led training on hardware and mobile device upgrades, achieving 100% successful
+                                    upgrades across eight devices.</li>
+                                <li>Developed and delivered introductory PowerShell training.</li>
+                                <li>Supported HTML updates and web service administration for a veteran owned business.
+                                </li>
+                            </ul>
+                        </div>
+                    </article>
+                    <article class="role">
+                        <div class="role-date">September 2025 to October 2026</div>
+                        <div class="role-body">
+                            <h3>Information Technology Security Analyst, Contractor</h3>
+                            <div class="meta">DecisionPoint Corporation · Beale AFB, CA</div>
+                            <p>Completed specialized Department of Defense cybersecurity training in mission assurance,
+                                cyber risk management, mission dependency analysis, and operational security. The
+                                position was discontinued while awaiting Special Access Program (SAP) authorization.</p>
+                            <ul>
+                                <li>Completed Mission Assurance Cyber Coordination Element (MACCE) training.</li>
+                                <li>Completed Functional Mission Analysis Cyber (FMAC) training.</li>
+                            </ul>
+                        </div>
+                    </article>
+                    <article class="role">
+                        <div class="role-date">July 2025 to September 2025</div>
+                        <div class="role-body">
+                            <h3>Information Technology Specialist, Temporary Contractor</h3>
+                            <div class="meta">HII Mission Technologies · Beale AFB, CA</div>
+                            <p>Provided technical support, system administration, and troubleshooting for classified and
+                                unclassified information systems supporting U.S. Air Force U2 Intelligence,
+                                Surveillance, and Reconnaissance (ISR) mission operations.</p>
+                            <ul>
+                                <li>Delivered 24 hour on call support for remote and onsite operations across classified
+                                    and unclassified networks.</li>
+                            </ul>
+                        </div>
+                    </article>
+                    <article class="role">
+                        <div class="role-date">January 2023 to June 2023</div>
+                        <div class="role-body">
+                            <h3>DevOps, Volunteer</h3>
+                            <div class="meta">Bayside Church · Roseville, CA</div>
+                            <p>Developed automation solutions and integrated information systems to improve
+                                vulnerability management, streamline technical workflows, and reduce manual
+                                administrative tasks.</p>
+                            <ul>
+                                <li>Integrated IP Address Management (IPAM) data to support vulnerability tracking and
+                                    remediation.</li>
+                                <li>Built Python automation using Selenium, NumPy, and open source libraries to
+                                    streamline DevOps processes.</li>
+                            </ul>
+                        </div>
+                    </article>
+                    <article class="role">
+                        <div class="role-date">May 2019 to August 2022</div>
+                        <div class="role-body">
+                            <h3>Software Engineer, DevOps, Contractor</h3>
+                            <div class="meta">Booz Allen Hamilton · Naval Support Facility Dahlgren, VA</div>
+                            <p>Designed, developed, and maintained secure software applications, enterprise automation
+                                solutions, and DevOps infrastructure supporting the Joint Warfare Analysis Center
+                                (JWAC). Implemented CI/CD, configuration management, and security compliance solutions
+                                within Department of Defense environments.</p>
+                            <ul>
+                                <li>Engineered a Python Flask proof of concept to automate dynamic policy token creation
+                                    for HashiCorp Vault and Consul using Zero Trust principles.</li>
+                                <li>Engineered an enterprise monitoring solution using GitLab CI/CD, JFrog Artifactory,
+                                    and Grafana.</li>
+                                <li>Automated compressed software release package transfers to an isolated network to
+                                    support secure and consistent deployments.</li>
+                                <li>Implemented Security Technical Implementation Guide (STIG) requirements using
+                                    existing and custom PowerShell Desired State Configuration (DSC) modules across IIS,
+                                    Chrome, Firefox, and Edge, achieving 100% compliance within the implemented scope.
+                                </li>
+                            </ul>
+                        </div>
+                    </article>
+                    <h3 class="group-title">United States Air Force</h3>
+                    <article class="role">
+                        <div class="role-date">August 2018 to April 2019</div>
+                        <div class="role-body">
+                            <h3>Automation &amp; Innovations Cell Lead, Staff Sergeant</h3>
+                            <div class="meta">United States Air Force · Beale AFB, CA</div>
+                            <p>Led enterprise automation initiatives supporting vulnerability remediation, patch
+                                management, software deployment, system monitoring, and cybersecurity compliance.</p>
+                            <ul>
+                                <li>Engineered an asynchronous PowerShell patching service that deployed over 70,000
+                                    patches across 750+ systems.</li>
+                                <li>Developed an automated vulnerability remediation service that saved over 24,000
+                                    personnel hours in three months while achieving an ACAS Vulnerability Index of 1.0
+                                    across more than 750 systems.</li>
+                                <li>Developed a vulnerability reporting tool synchronized with a primary server,
+                                    generating reports in the ACAS format for faster analysis.</li>
+                            </ul>
+                        </div>
+                    </article>
+                    <article class="role">
+                        <div class="role-date">August 2017 to August 2018</div>
+                        <div class="role-body">
+                            <h3>Client Systems NCOIC, Staff Sergeant</h3>
+                            <div class="meta">United States Air Force · Beale AFB, CA</div>
+                            <p>Led technical personnel responsible for enterprise IT operations, system administration,
+                                cybersecurity compliance, and technical support. Managed operational priorities,
+                                personnel development, and resource allocation.</p>
+                            <ul>
+                                <li>Managed 15 Cyber Operations Team personnel and maintained fewer than 30 open issues
+                                    across two networks, improving workflow efficiency by more than 250%.</li>
+                                <li>Directed a team of 30 through the upgrade of 5,000 systems to Windows 10,
+                                    remediating 12 million cyberspace vulnerabilities.</li>
+                                <li>Developed an automated profile migration script that backed up more than 800
+                                    classified systems.</li>
+                            </ul>
+                        </div>
+                    </article>
+                    <article class="role">
+                        <div class="role-date">January 2017 to August 2017</div>
+                        <div class="role-body">
+                            <h3>Client Systems Technician, Senior Airman</h3>
+                            <div class="meta">United States Air Force · Al Jaber Air Base, Kuwait</div>
+                            <p>Maintained, secured, and supported information systems, workstations, software
+                                applications, and network connectivity within a deployed military environment.</p>
+                            <ul>
+                                <li>Deployed Windows 10 to 1,700 systems via PXE.</li>
+                                <li>Engineered baseline update scripts that saved over 480 personnel hours.</li>
+                                <li>Delivered 24 hour on call support across classified and unclassified networks.</li>
+                            </ul>
+                        </div>
+                    </article>
+                    <article class="role">
+                        <div class="role-date">November 2015 to January 2017</div>
+                        <div class="role-body">
+                            <h3>Asset Management Technician, Senior Airman</h3>
+                            <div class="meta">United States Air Force · Beale AFB, CA</div>
+                            <p>Managed the lifecycle of government IT assets, including procurement, inventory
+                                management, equipment distribution, accountability, and regulatory compliance.</p>
+                            <ul>
+                                <li>Managed 103 equipment accounts to ensure accurate reporting and accountability.</li>
+                                <li>Trained over 206 equipment managers on standardized management controls.</li>
+                                <li>Conducted compliance inspections and identified documentation gaps to strengthen
+                                    audit readiness.</li>
+                            </ul>
+                        </div>
+                    </article>
+                    <article class="role">
+                        <div class="role-date">April 2013 to November 2015</div>
+                        <div class="role-body">
+                            <h3>Client Systems Technician, Airman First Class</h3>
+                            <div class="meta">United States Air Force · RAF Alconbury, United Kingdom</div>
+                            <p>Installed, configured, maintained, and secured computer systems, operating systems,
+                                software applications, and peripheral devices in support of military operations.</p>
+                            <ul>
+                                <li>Diagnosed and resolved hardware, software, and network connectivity issues.</li>
+                                <li>Installed and maintained Windows operating systems, software, workstations, and
+                                    peripheral devices.</li>
+                                <li>Administered user accounts and workstation configurations in support of system
+                                    security requirements.</li>
+                            </ul>
+                        </div>
+                    </article>
+                </div>
+            </section>
+            <section id="education" class="section">
+                <div class="section-head">
+                    <div class="eyebrow">05 / Education</div>
+                    <h2>Academic background.</h2>
+                    <p>Formal study in cyber operations, defensive security, and digital investigations.</p>
+                </div>
+                <article class="panel degree">
+                    <div class="type">In progress</div>
+                    <h3>Bachelor of Applied Science (BAS) in Cyber Operations</h3>
+                    <div class="meta">University of Arizona · Tucson, AZ</div>
+                    <p>Emphasis in Defense and Forensics<br>2023 to Present · Expected graduation: December 2027<br>NSA
+                        National Centers of Academic Excellence in Cyber Operations (CAE-CO) and Cyber Defense (CAE-CD)
+                    </p>
+                    <h3 class="subhead">Relevant coursework</h3>
+                    <div class="course-grid">
+                        <div class="course"><code>CYBV 480</code><strong>Cyber Warfare</strong></div>
+                        <div class="course"><code>CYBV 479</code><strong>Wireless Networking and Security</strong></div>
+                        <div class="course"><code>CYBR 473</code><strong>Violent Python</strong></div>
+                        <div class="course"><code>CYBR 435</code><strong>Cyber Threat Intelligence</strong></div>
+                        <div class="course"><code>CYBV 388</code><strong>Cyber Investigations and Forensics</strong>
+                        </div>
+                        <div class="course"><code>CYBV 311</code><strong>Introduction to Security Programming
+                                II</strong></div>
+                    </div>
+                </article>
+            </section>
+            <section id="credentials" class="section">
+                <div class="section-head">
+                    <div class="eyebrow">06 / Credentials</div>
+                    <h2>Certifications and training.</h2>
+                    <p>Industry credentials and professional development.</p>
+                </div>
+                <div class="credentials">
+                    <article class="panel">
+                        <div class="type">CompTIA</div>
+                        <h3>CompTIA Security+ CE</h3>
+                    </article>
+                    <article class="panel">
+                        <div class="type">CompTIA</div>
+                        <h3>CompTIA A+ CE</h3>
+                    </article>
+                    <article class="panel">
+                        <div class="type">NVIDIA</div>
+                        <h3>Fundamentals of Accelerated Computing with CUDA Python</h3>
+                    </article>
+                </div>
+                <h3 class="subhead">Professional training</h3>
+                <div class="training">
+                    <article class="panel">
+                        <h3>Functional Mission Analysis Cyber (FMAC)</h3>
+                        <div class="meta">U.S. Air Force</div>
+                    </article>
+                    <article class="panel">
+                        <h3>Mission Assurance Cyber Coordination Element (MACCE)</h3>
+                        <div class="meta">U.S. Air Force</div>
+                    </article>
+                    <article class="panel">
+                        <h3>Getting Started with Image Segmentation: Machine Learning</h3>
+                        <div class="meta">NVIDIA</div>
+                    </article>
+                    <article class="panel">
+                        <h3>Penetration Testing with Kali Linux (PEN-200)</h3>
+                        <div class="meta">OffSec</div>
+                    </article>
+                    <article class="panel">
+                        <h3>Airman Leadership School</h3>
+                        <div class="meta">U.S. Air Force</div>
+                    </article>
+                    <article class="panel">
+                        <h3>Advanced Automated Administration with Windows PowerShell</h3>
+                        <div class="meta">Microsoft</div>
+                    </article>
+                    <article class="panel">
+                        <h3>IT Fundamentals Basic</h3>
+                        <div class="meta">U.S. Air Force</div>
+                    </article>
+                </div>
+            </section>
+            <section id="github" class="section">
+                <div class="section-head">
+                    <div class="eyebrow">07 / Open source</div>
+                    <h2>Public GitHub repositories.</h2>
+                    <p>Explore featured public documentation or load the latest repositories directly from GitHub.</p>
+                </div>
+                <div class="repo-actions"><button type="button" id="load-repos" class="button" hidden>Load latest
+                        repositories</button><a class="button" href="https://github.com/accanepa?tab=repositories">All
+                        repositories ↗</a><span id="repo-status" role="status"></span></div>
+                <div class="grid repo-grid" id="repos">
+                    <article class="panel">
+                        <h3>PowerShell</h3>
+                        <p>Scripting examples and technical documentation.</p><a class="text-link"
+                            href="https://github.com/accanepa/PowerShell">View repository ↗</a>
+                    </article>
+                    <article class="panel">
+                        <h3>Cyber Warfare</h3>
+                        <p>Course notes and cybersecurity laboratory documentation.</p><a class="text-link"
+                            href="https://github.com/accanepa/CYBR-480-Cyber-Warfare">View repository ↗</a>
+                    </article>
+                    <article class="panel">
+                        <h3>Cyber Investigations and Forensics</h3>
+                        <p>Digital investigation and forensic coursework documentation.</p><a class="text-link"
+                            href="https://github.com/accanepa/CYBR-388-Cyber-Investigations-and-Forensics">View
+                            repository ↗</a>
+                    </article>
+                </div>
+            </section>
+            <section id="contact" class="section">
+                <div class="section-head">
+                    <div class="eyebrow">08 / Connect</div>
+                    <h2>Let’s connect.</h2>
+                    <p>Explore my work or reach out through my professional profiles.</p>
+                </div>
+                <div class="contact">
+                    <div class="eyebrow">Greater Sacramento, California</div>
+                    <h3 style="font-size:1.65rem;margin-top:12px">Connect professionally.</h3>
+                    <p style="margin-top:12px">Interested in cybersecurity engineering, vulnerability management,
+                        security automation, secure software development, and DevSecOps opportunities.</p>
+                    <div class="buttons"><a class="button primary"
+                            href="https://www.linkedin.com/in/andrew-canepa">Connect on LinkedIn ↗</a><a class="button"
+                            href="https://github.com/accanepa">GitHub ↗</a>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+    <footer class="wrap">
+        <div class="footer"><span>© 2026 Andrew Canepa · Built for GitHub Pages</span><span>Website support: <a
+                    href="mailto:administrator@andrewcanepa.com">administrator@andrewcanepa.com</a></span><a
+                href="#top">Back to top ↑</a></div>
+    </footer>
+    <script>
+        (() => { const nav = document.getElementById('nav'), menu = document.getElementById('menu'), links = document.getElementById('nav-links'); nav.classList.add('js-nav'); menu.addEventListener('click', () => { const open = links.classList.toggle('open'); menu.setAttribute('aria-expanded', String(open)); }); links.addEventListener('click', e => { if (e.target.closest('a')) { links.classList.remove('open'); menu.setAttribute('aria-expanded', 'false'); } }); const filters = document.getElementById('filters'); filters.hidden = false; const cards = [...document.querySelectorAll('.project')]; filters.addEventListener('click', e => { const b = e.target.closest('button[data-filter]'); if (!b) return; const f = b.dataset.filter; filters.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); let count = 0; cards.forEach(c => { c.hidden = f !== 'all' && !c.dataset.tags.split(' ').includes(f); if (!c.hidden) count++; }); document.getElementById('project-count').textContent = `Showing ${count} of ${cards.length} projects.`; }); const load = document.getElementById('load-repos'), status = document.getElementById('repo-status'), grid = document.getElementById('repos'); load.hidden = false; load.addEventListener('click', async () => { load.disabled = true; status.textContent = 'Loading public repositories…'; try { const response = await fetch('https://api.github.com/users/accanepa/repos?type=owner&sort=updated&per_page=100', { headers: { Accept: 'application/vnd.github+json' } }); if (!response.ok) throw new Error('GitHub unavailable'); const data = await response.json(); if (!Array.isArray(data)) throw new Error('Invalid response'); const items = data.filter(r => !r.fork && !r.archived).slice(0, 12); if (!items.length) { status.textContent = 'No repositories returned. Featured links remain available.'; return; } const frag = document.createDocumentFragment(); for (const r of items) { const url = new URL(r.html_url); if (url.origin !== 'https://github.com' || !url.pathname.startsWith('/accanepa/')) continue; const a = document.createElement('article'); a.className = 'panel'; const h = document.createElement('h3'); h.textContent = r.name; const p = document.createElement('p'); p.textContent = r.description || 'Public GitHub repository.'; const l = document.createElement('a'); l.className = 'text-link'; l.href = url.href; l.textContent = 'View repository ↗'; a.append(h, p, l); frag.append(a); } if (!frag.childElementCount) throw new Error('No valid repository links'); grid.replaceChildren(frag); status.textContent = `Loaded ${grid.childElementCount} public repositories.`; } catch (err) { status.textContent = 'Unable to load GitHub right now. Featured repository links are still available.'; } finally { load.disabled = false; } }); })();
+    </script>
+</body>
+
+</html>

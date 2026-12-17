@@ -65,55 +65,16 @@ async def security_headers(request: Request, call_next):
 
 
 def render_captcha_page(show_error: bool = False) -> str:
-    """Generate the first page dynamically without reading an HTML file."""
+    """Load the challenge HTML and substitute server controlled template values."""
     # The message is controlled by the application, not supplied by the visitor.
     status_message = (
         '<p class="error" role="alert">Incorrect or expired code. Try the new image.</p>'
         if show_error else ""
     )
 
-    # Inline HTML and CSS. Template variables are substituted on the server.
+    # The page is loaded from pages/challenge.html relative to this module.
     # The actual CAPTCHA answer remains outside the HTML in server memory.
-    template = Template("""<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Human verification</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #0c1421; color: #e8edf2; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
-    main { width: min(100%, 440px); background: #142234; border: 1px solid #304258; border-radius: 18px; padding: clamp(22px, 6vw, 36px); box-shadow: 0 18px 48px #0005; }
-    h1 { font-size: 1.65rem; margin: 0 0 8px; letter-spacing: -.03em; }
-    p { color: #afbdcc; margin: 0 0 24px; }
-    img { display: block; width: 100%; height: auto; border-radius: 8px; }
-    a { color: #9ac7ff; font-size: .9rem; display: inline-block; margin: 8px 0 20px; }
-    label { display: block; font-weight: 600; margin-bottom: 7px; }
-    input { display: block; width: 100%; font: inherit; letter-spacing: .14em; border: 1px solid #4a5e74; border-radius: 8px; background: #0b1522; color: #fff; padding: 13px; text-transform: uppercase; }
-    button { display: block; width: 100%; border: 0; border-radius: 8px; padding: 13px; margin-top: 18px; font: inherit; font-weight: 700; background: #8ec5ff; color: #102134; cursor: pointer; }
-    button:hover { background: #b1d8ff; }
-    input:focus-visible, a:focus-visible, button:focus-visible { outline: 3px solid #f0be65; outline-offset: 3px; }
-    .error { background: #3e2731; color: #ffd3d9; padding: 10px 12px; border-radius: 8px; margin-bottom: 16px; }
-    .note { margin: 13px 0 0; font-size: .85rem; }
-  </style>
-</head>
-<body>
-  <main>
-    <h1>Human verification</h1>
-    <p>Enter the $code_length characters in the image to continue.</p>
-    $status_message
-    <form action="/verify" method="post">
-      <img src="/captcha.png" alt="Visual CAPTCHA challenge" width="320" height="105">
-      <a href="/">Request a New Code</a>
-      <label for="answer">Verification code</label>
-      <input id="answer" name="answer" placeholder="Enter Code" autocomplete="off" autocapitalize="characters" spellcheck="false" minlength="$code_length" maxlength="$code_length" required>
-      <button type="submit">Verify and continue</button>
-    </form>
-    <p class="note">The code expires after $ttl_seconds seconds.</p>
-  </main>
-</body>
-</html>
-""")
+    template = Template((PAGES / "challenge.html").read_text(encoding="utf-8"))
     return template.substitute(
         status_message=status_message,
         code_length=LENGTH,
@@ -138,7 +99,7 @@ def index(request: Request, error: str = ""):
         token = secrets.token_urlsafe(32)
         sessions[token] = Session(time.monotonic() + CHALLENGE_TTL, answer, image)
 
-    # Generate the HTML from the inline Python template for this request.
+    # Generate the HTML from the separate challenge template for this request.
     response = HTMLResponse(render_captcha_page(show_error=error == "captcha"))
     set_session_cookie(response, token, CHALLENGE_TTL)
     return response
