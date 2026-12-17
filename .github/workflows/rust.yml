@@ -1,0 +1,296 @@
+name: Rust CI and Cloudflare CD
+
+# Release actions are pinned by commit. Review version updates before merging.
+# Keep production restricted to main in GitHub environment settings.
+
+on:
+  push:
+    branches: ["**"]
+  schedule:
+    - cron: "23 10 * * *"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Rust checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Locate Rust project
+        id: project
+        shell: bash
+        run: |
+          if [[ -f Cargo.toml ]]; then
+            echo "dir=." >> "$GITHUB_OUTPUT"
+          elif [[ -f prod/Cargo.toml ]]; then
+            echo "dir=prod" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Expected Cargo.toml at the repository root or in prod/"
+            exit 1
+          fi
+
+      - name: Install stable Rust and tools
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+
+      - name: Run release tests
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: cargo +stable test --workspace --release --locked --no-fail-fast
+
+      - name: Build release binary
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: cargo +stable build --workspace --release --locked
+
+      - name: Check formatting
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: cargo +stable fmt --all -- --check
+
+      - name: Check Clippy warnings
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: cargo +stable clippy --workspace --all-targets --release --locked -- -D warnings
+
+  audit:
+    name: RustSec dependency audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the reviewed RustSec client outside the application
+        working-directory: ${{ runner.temp }}
+        run: cargo +stable install cargo-audit --locked --version '=0.23.0'
+      - name: Check the application lockfile against current advisories
+        working-directory: ${{ runner.temp }}
+        run: |
+          project="$GITHUB_WORKSPACE"
+          if [[ ! -f "$project/Cargo.toml" ]]; then project="$project/prod"; fi
+          cargo +stable audit --file "$project/Cargo.lock"
+
+  source:
+    name: Secret scan and workflow checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install fixed scanner versions outside the checkout
+        working-directory: ${{ runner.temp }}
+        env:
+          GOBIN: ${{ runner.temp }}/tools
+          GOWORK: "off"
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - name: Check the selected commit and its history for secrets
+        working-directory: ${{ runner.temp }}
+        run: |
+          ./tools/gitleaks git --redact=100 --log-opts="HEAD" "$GITHUB_WORKSPACE"
+          ./tools/gitleaks dir --redact=100 "$GITHUB_WORKSPACE"
+      - name: Check workflow expressions and deployment script syntax
+        run: |
+          "$RUNNER_TEMP/tools/actionlint" .github/workflows/rust.yml
+          bash -n cloudflare/deploy.sh
+          jq -e '.main == "worker.mjs"' cloudflare/config.json > /dev/null
+
+  tooling:
+    name: Audit Cloudflare deployment tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      lock_sha: ${{ steps.digest.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check Worker syntax
+        run: node --check cloudflare/worker.mjs
+      - name: Resolve Wrangler once for this run and audit its dependencies
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir cli
+          cd cli
+          echo '{"private":true,"dependencies":{"wrangler":"4.175.0"}}' > package.json
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=high
+      - name: Record the exact CLI manifest and lockfile
+        id: digest
+        working-directory: ${{ runner.temp }}/cli
+        run: echo "sha=$(sha256sum package.json package-lock.json | sha256sum | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: wrangler-lock-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cli/*.json
+          if-no-files-found: error
+          retention-days: 1
+
+  image:
+    name: Build and scan production image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      sha: ${{ steps.digest.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build Linux image
+        run: |
+          project=.
+          if [[ ! -f Cargo.toml ]]; then project=prod; fi
+          docker build --pull --platform linux/amd64 -f cloudflare/Dockerfile -t "canepa-portfolio:$GITHUB_SHA" "$project"
+      - name: Block high and critical vulnerabilities with Grype
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: canepa-portfolio:${{ github.sha }}
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: false
+          output-format: table
+      - name: Require a nonroot runtime and test the access controls
+        shell: bash
+        run: |
+          image="canepa-portfolio:$GITHUB_SHA"
+          user=$(docker image inspect --format '{{.Config.User}}' "$image")
+          [[ "${user%%:*}" =~ ^([1-9][0-9]*|nonroot)$ ]] || { echo "::error::Expected a nonroot image user"; exit 1; }
+          docker run -d --name portfolio --read-only --cap-drop ALL --security-opt no-new-privileges \
+            -p 127.0.0.1:8080:8080 "$image"
+          trap 'docker rm -f portfolio >/dev/null' EXIT
+          curl -fsS --retry 6 --retry-connrefused --max-time 20 -o /dev/null http://127.0.0.1:8080/
+          python3 - <<'PYTHON'
+          from http.client import HTTPConnection
+          from http.cookies import SimpleCookie
+
+          def require(ok, message):
+              if not ok:
+                  raise SystemExit(message)
+
+          def get(path, status):
+              conn = HTTPConnection("127.0.0.1", 8080, timeout=20)
+              conn.request("GET", path)
+              response = conn.getresponse()
+              data = response.read()
+              conn.close()
+              require(response.status == status, f"{path} expected HTTP {status}")
+              return response.headers, data
+
+          headers, body = get("/", 200)
+          require(b'action="/verify"' in body, "Missing challenge form")
+          cookie = SimpleCookie(headers.get("Set-Cookie", "")).get("captcha_session")
+          require(cookie and cookie.value and cookie["secure"] and cookie["httponly"]
+                  and cookie["samesite"].lower() == "strict", "Missing session cookie safeguards")
+          require(headers.get("Cache-Control") == "no-store", "Session page must not be cached")
+          require(headers.get("X-Content-Type-Options") == "nosniff", "Missing nosniff")
+          require(headers.get("Referrer-Policy") == "no-referrer", "Missing referrer policy")
+          csp = {item.strip() for item in headers.get("Content-Security-Policy", "").split(";")}
+          require({"default-src 'none'", "frame-ancestors 'none'", "form-action 'self'"} <= csp,
+                  "Challenge content security policy changed")
+          headers, _ = get("/content", 303)
+          require(headers.get("Location") == "/", "Anonymous requests must return to the challenge")
+          get("/pages/content.html", 404)
+          get("/captcha.png", 404)
+          PYTHON
+      - name: Save scanned image and record its checksum
+        id: digest
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: ${{ runner.temp }}
+        run: |
+          docker save "canepa-portfolio:$GITHUB_SHA" -o image.tar
+          echo "sha=$(sha256sum image.tar | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: scanned-image-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: Publish to Cloudflare
+    needs: [test, audit, source, tooling, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    concurrency: cloudflare-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify artifact identifiers are present
+        env:
+          IMAGE_ID: ${{ needs.image.outputs.artifact_id }}
+          CLI_ID: ${{ needs.tooling.outputs.artifact_id }}
+        run: |
+          [[ "$IMAGE_ID" =~ ^[0-9]+$ && "$CLI_ID" =~ ^[0-9]+$ ]]
+      - name: Download the scanned image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.image.outputs.artifact_id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/release
+      - name: Download the audited deployment manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.tooling.outputs.artifact_id }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/cli
+      - name: Verify both checksums before loading or installing anything
+        working-directory: ${{ runner.temp }}
+        env:
+          EXPECTED_IMAGE: ${{ needs.image.outputs.sha }}
+          EXPECTED_CLI: ${{ needs.tooling.outputs.lock_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_IMAGE" =~ ^[a-f0-9]{64}$ && "$EXPECTED_CLI" =~ ^[a-f0-9]{64}$ ]]
+          echo "$EXPECTED_IMAGE  release/image.tar" | sha256sum --check --strict
+          cd cli
+          actual=$(sha256sum package.json package-lock.json | sha256sum | cut -d ' ' -f1)
+          [[ "$actual" == "$EXPECTED_CLI" ]] || { echo "::error::Wrangler manifest mismatch"; exit 1; }
+      - name: Load approved image and install from the audited lockfile
+        working-directory: ${{ runner.temp }}/cli
+        run: |
+          docker load -i "$RUNNER_TEMP/release/image.tar"
+          docker image inspect "canepa-portfolio:$GITHUB_SHA" >/dev/null
+          npm ci --ignore-scripts --no-audit --no-fund
+          ./node_modules/.bin/wrangler --version
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Publish exact image and Worker
+        working-directory: cloudflare
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: bash deploy.sh
