@@ -1,5 +1,16 @@
 import { DurableObject } from "cloudflare:workers";
 
+// Enforce the public transport at the Worker. Never use client supplied proxy
+// headers to decide whether a visitor connected over HTTPS.
+const HSTS = "max-age=86400";
+
+function rejectHttp() {
+  return new Response(null, {
+    status: 403,
+    headers: { "Cache-Control": "no-store" }
+  });
+}
+
 export class Portfolio extends DurableObject {
   async ready() {
     const app = this.ctx.container;
@@ -23,25 +34,50 @@ export class Portfolio extends DurableObject {
   }
 
   async fetch(request) {
+    const url = new URL(request.url);
+    if (url.protocol !== "https:") return rejectHttp();
+
     this.starting ??= this.ready().finally(() => { this.starting = undefined; });
     await this.starting;
-    const url = new URL(request.url);
+
+    // Only the private container binding may use this HTTP endpoint.
     url.protocol = "http:";
     url.host = "container";
+    url.port = "";
     const forwarded = new Request(url, request);
     forwarded.headers.delete("host");
-    return this.ctx.container.getTcpPort(8080).fetch(forwarded);
+    forwarded.headers.delete("forwarded");
+    forwarded.headers.delete("x-forwarded-host");
+    forwarded.headers.delete("x-forwarded-port");
+    forwarded.headers.set("x-forwarded-proto", "https");
+    // Let the browser process the application's redirects and session cookies.
+    return this.ctx.container.getTcpPort(8080).fetch(forwarded, { redirect: "manual" });
   }
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.protocol !== "https:") {
-      url.protocol = "https:";
-      return Response.redirect(url.href, 308);
+    if (url.protocol !== "https:") return rejectHttp();
+
+    try {
+      const upstream = await env.APP.getByName("portfolio").fetch(request);
+      const location = upstream.headers.get("Location");
+      if (location && new URL(location, url).protocol !== "https:") {
+        await upstream.body?.cancel();
+        throw new Error("Unsafe redirect");
+      }
+      const response = new Response(upstream.body, upstream);
+      response.headers.set("Strict-Transport-Security", HSTS);
+      return response;
+    } catch {
+      return new Response("Service unavailable.", {
+        status: 503,
+        headers: {
+          "Strict-Transport-Security": HSTS,
+          "Cache-Control": "no-store"
+        }
+      });
     }
-    const stub = env.APP.getByName("portfolio");
-    return stub.fetch(request);
   }
 };

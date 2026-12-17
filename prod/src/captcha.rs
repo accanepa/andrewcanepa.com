@@ -586,7 +586,7 @@ fn encode(
 
 fn motion(answer: &str, p: Palette, rng: &mut impl Rng) -> GenResult<Vec<u8>> {
     const GW: usize = WIDTH / 2;
-    const GH: usize = (HEIGHT + 1) / 2;
+    const GH: usize = HEIGHT.div_ceil(2);
     let mut bg = vec![0u8; GW * GH];
     let mut ink = vec![0u8; GW * GH];
     rng.fill_bytes(&mut bg);
