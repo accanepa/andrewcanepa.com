@@ -1,11 +1,16 @@
 {
-  "name": "canepa-portfolio",
+  "name": "portfolio",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-16",
-  "workers_dev": true,
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "andrewcanepa.com", "custom_domain": true, "previews_enabled": false }
+  ],
   "containers": [{
     "class_name": "Portfolio",
     "scheduling_policy": "durable_object",
+    "ssh": {"enabled": false},
     "images": {"base": {"image": "IMAGE_REFERENCE"}}
   }],
   "durable_objects": {"bindings": [{"name": "APP", "class_name": "Portfolio"}]},
