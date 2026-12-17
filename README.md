@@ -1,8 +1,4 @@
-# andrewcanepa.com
-
 Personal portfolio web application demonstrating software engineering, DevSecOps, and security automation through an integrated CI/CD pipeline, automated security testing, and secure deployment practices.
-
-**Website:** [https://andrewcanepa.com](https://andrewcanepa.com)
 
 **Project status:** In development. The architecture, security controls, and pipeline described below represent the planned implementation.
 
@@ -88,24 +84,6 @@ GitHub Actions will automate the pipeline. Production deployment will be restric
 
 The custom CAPTCHA is an educational security engineering component, not a guarantee of bot prevention. It will be evaluated alongside other protective controls before production use.
 
-## Proposed Repository Structure
-
-```text
-andrewcanepa.com/
-├── .github/
-│   └── workflows/
-├── prototype/
-├── frontend/
-├── backend/
-├── infrastructure/
-├── security/
-├── tests/
-├── docs/
-├── .gitignore
-├── LICENSE
-└── README.md
-```
-
 ## Development Roadmap
 
 * [ ] Establish repository structure and development environment.
@@ -119,13 +97,3 @@ andrewcanepa.com/
 * [ ] Document architecture, installation, testing, and maintenance procedures.
 
 Local installation and deployment instructions will be added as the corresponding application components become available.
-
-## Author
-
-**Andrew Canepa**
-
-United States Air Force Veteran and Cyber Operations student with professional interests in Software Engineering, DevSecOps, and Security Automation.
-
-* [Portfolio](https://andrewcanepa.com)
-* [LinkedIn](https://www.linkedin.com/in/andrew-canepa/)
-* [Support](mailto:administrator@andrewcanepa.com)

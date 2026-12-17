@@ -1,0 +1,9 @@
+# Web application and ASGI server
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+
+# Perceptual completion CAPTCHA generation and image manipulation
+Pillow>=10.1,<14
+
+# HTML form submission and CAPTCHA verification
+python-multipart>=0.0.18,<1
