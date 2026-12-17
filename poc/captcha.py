@@ -1,19 +1,20 @@
 """
-Perceptual completion CAPTCHA generator.
+Temporal Perceptual Completion CAPTCHA.
 
-Amodal completion: a viewer recognizes a whole shape even when an opaque
-foreground object hides parts of it. Here, randomized foreground ribbons and angular slats
-interrupt the contours of otherwise recognizable alphanumeric glyphs.
+Six moving characters are partially hidden by two moving, opaque foreground
+objects. Each animation frame contains incomplete visual information. Across
+the sequence, different parts of the characters become visible, allowing a
+viewer to integrate fragments over time.
 
-This module preserves the existing FastAPI interface:
-    answer, png = create_captcha()
+FastAPI interface:
+    answer, animated_png = create_captcha()
 
-Pillow is the only external dependency. This is a research PoC, not a
-guarantee of resistance to OCR or multimodal vision models.
+The output is an animated PNG (APNG) with the same 320 x 105 dimensions and
+image/png media type as the original application. No JavaScript, additional
+dependencies, or changes to main.py are required.
 
-Research background:
-    https://pmc.ncbi.nlm.nih.gov/articles/PMC6457032/
-    https://pmc.ncbi.nlm.nih.gov/articles/PMC10470034/
+This is an experimental perceptual challenge, not a guarantee of resistance
+to machine vision, video-capable AI, or automated multi-frame reconstruction.
 """
 
 from __future__ import annotations
@@ -27,18 +28,16 @@ from functools import lru_cache
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageStat
 
 
-# Avoid commonly confused pairs such as O/0, I/1, S/5, Z/2, B/8 and G/6.
-# Uppercase letters and digits remain compatible with the existing HTML form.
-ALPHABET = "ACDEFHJKMNPRTUVWXY3479"
+CHARACTERS = "PRVALMNTXY345"
 LENGTH = 6
 WIDTH = 320
 HEIGHT = 105
-SUPERSAMPLE = 3
+SCALE = 2
 DEFAULT_DIFFICULTY = "advanced"
 RNG = secrets.SystemRandom()
+MAX_LAYOUT_ATTEMPTS = 32
+PALETTE_COLORS = 96
 
-# Common fonts on Linux, Windows and macOS. Pillow's packaged font is used
-# automatically if none of these fonts is installed.
 FONT_CANDIDATES = (
     "DejaVuSans-Bold.ttf",
     "DejaVuSansMono-Bold.ttf",
@@ -55,33 +54,57 @@ FONT_CANDIDATES = (
 
 @dataclass(frozen=True)
 class Difficulty:
+    # Hard coverage limits for every glyph in every frame.
     min_occlusion: float
     max_occlusion: float
-    target_occlusion: float
+
+    # Mean coverage limits for each glyph across the entire animation.
+    min_mean_occlusion: float
+    max_mean_occlusion: float
+
+    # Minimum cumulative visible glyph mass across all frames.
+    min_temporal_visibility: float
+
     band_width: tuple[float, float]
     rotation: float
     shear: float
     position_jitter: float
+    motion_x: float
+    motion_y: float
+    frames: int
+    frame_ms: int
 
 
 DIFFICULTIES = {
     "balanced": Difficulty(
-        min_occlusion=0.27,
-        max_occlusion=0.53,
-        target_occlusion=0.40,
-        band_width=(10.0, 14.0),
-        rotation=14,
-        shear=0.13,
-        position_jitter=5,
+        min_occlusion=0.12,
+        max_occlusion=0.73,
+        min_mean_occlusion=0.25,
+        max_mean_occlusion=0.58,
+        min_temporal_visibility=0.94,
+        band_width=(9.5, 13.0),
+        rotation=9,
+        shear=0.07,
+        position_jitter=2,
+        motion_x=1.5,
+        motion_y=3.0,
+        frames=24,
+        frame_ms=110,
     ),
     "advanced": Difficulty(
-        min_occlusion=0.32,
-        max_occlusion=0.60,
-        target_occlusion=0.47,
-        band_width=(12.0, 16.0),
-        rotation=18,
-        shear=0.17,
-        position_jitter=7,
+        min_occlusion=0.20,
+        max_occlusion=0.78,
+        min_mean_occlusion=0.34,
+        max_mean_occlusion=0.65,
+        min_temporal_visibility=0.94,
+        band_width=(13.5, 17.5),
+        rotation=13,
+        shear=0.12,
+        position_jitter=3,
+        motion_x=2.5,
+        motion_y=4.5,
+        frames=24,
+        frame_ms=100,
     ),
 }
 
@@ -96,58 +119,66 @@ class Palette:
 
 
 PALETTES = (
-    Palette((238, 240, 236), ((27, 48, 52), (35, 45, 62), (31, 47, 65)),
-            ((162, 186, 180), (184, 193, 183)), (101, 123, 121), (221, 230, 222)),
-    Palette((237, 241, 247), ((24, 38, 63), (34, 51, 76), (31, 42, 58)),
-            ((159, 180, 204), (176, 190, 207)), (100, 126, 151), (224, 232, 241)),
-    Palette((244, 239, 230), ((58, 43, 35), (47, 48, 55), (45, 39, 58)),
-            ((184, 164, 147), (199, 181, 159)), (137, 112, 100), (235, 223, 199)),
+    Palette(
+        (237, 242, 239),
+        ((28, 47, 48), (36, 46, 62), (27, 46, 61)),
+        ((160, 185, 177), (184, 196, 187)),
+        (96, 120, 115), (222, 233, 226),
+    ),
+    Palette(
+        (236, 241, 247),
+        ((26, 39, 62), (34, 49, 73), (29, 43, 57)),
+        ((153, 175, 204), (177, 192, 211)),
+        (99, 124, 151), (222, 231, 242),
+    ),
+    Palette(
+        (244, 239, 231),
+        ((54, 41, 34), (45, 46, 53), (47, 39, 58)),
+        ((185, 166, 148), (200, 181, 160)),
+        (135, 111, 98), (237, 224, 203),
+    ),
 )
 
 
 @dataclass
 class Glyph:
-    """A positioned, antialiased glyph mask, retained only on the server."""
     mask: Image.Image
-    x: int
-    y: int
+    center_x: float
+    center_y: float
     weight: float
-
-    @property
-    def box(self) -> tuple[int, int, int, int]:
-        return (self.x, self.y, self.x + self.mask.width, self.y + self.mask.height)
-
-    @property
-    def center_x(self) -> float:
-        return (self.x + self.mask.width / 2) / SUPERSAMPLE
-
-    @property
-    def top(self) -> float:
-        return self.y / SUPERSAMPLE
-
-    @property
-    def height(self) -> float:
-        return self.mask.height / SUPERSAMPLE
+    phase_x: float
+    phase_y: float
+    band_phase: float
+    band_offset: float
+    upper_width: float
+    lower_width: float
+    ink: tuple[int, int, int]
 
 
 @dataclass
 class Occluder:
     mask: Image.Image
-    upper_edges: list[list[tuple[int, int]]]
-    lower_edges: list[list[tuple[int, int]]]
+    upper: list[tuple[int, int]]
+    lower: list[tuple[int, int]]
+
+
+@dataclass
+class FrameGeometry:
+    boxes: list[tuple[int, int, int, int]]
+    occluders: tuple[Occluder, Occluder]
 
 
 def _px(value: float) -> int:
-    return round(value * SUPERSAMPLE)
+    return round(value * SCALE)
 
 
 def _mass(mask: Image.Image) -> float:
-    """Sum alpha intensities rather than counting antialias fringe pixels."""
+    """Sum antialiased glyph alpha rather than counting fringe pixels."""
     return ImageStat.Stat(mask).sum[0]
 
 
 def _tone(color: tuple[int, int, int], delta: int) -> tuple[int, int, int]:
-    return tuple(max(0, min(255, channel + delta)) for channel in color)
+    return tuple(max(0, min(255, component + delta)) for component in color)
 
 
 @lru_cache(maxsize=1)
@@ -162,27 +193,25 @@ def _available_fonts() -> tuple[str, ...]:
     return tuple(names)
 
 
-def _random_font(size: int) -> ImageFont.FreeTypeFont:
+def _font(size: int) -> ImageFont.FreeTypeFont:
     names = _available_fonts()
     if names:
         return ImageFont.truetype(RNG.choice(names), size=size)
     return ImageFont.load_default(size=size)
 
 
-def _glyph(character: str, index: int, difficulty: Difficulty) -> Glyph:
-    """Render and transform one glyph before applying any occlusion."""
-    font = _random_font(_px(RNG.uniform(59, 68)))
+def _glyph(character: str, index: int, profile: Difficulty, palette: Palette) -> Glyph:
+    """Create a distinct glyph, then assign independent motion parameters."""
+    font = _font(_px(RNG.uniform(61, 69)))
     left, top, right, bottom = font.getbbox(character)
-    padding = _px(9)
-    mask = Image.new(
-        "L", (right - left + 2 * padding, bottom - top + 2 * padding), 0
-    )
+    padding = _px(10)
+    mask = Image.new("L", (right - left + 2 * padding,
+                           bottom - top + 2 * padding), 0)
     ImageDraw.Draw(mask).text(
-        (padding - left, padding - top), character, fill=255, font=font
+        (padding - left, padding - top), character, font=font, fill=255
     )
 
-    # A small affine shear varies contour orientation without destroying it.
-    shear = RNG.uniform(-difficulty.shear, difficulty.shear)
+    shear = RNG.uniform(-profile.shear, profile.shear)
     mask = mask.transform(
         mask.size,
         Image.Transform.AFFINE,
@@ -191,252 +220,283 @@ def _glyph(character: str, index: int, difficulty: Difficulty) -> Glyph:
         fillcolor=0,
     )
     mask = mask.rotate(
-        RNG.uniform(-difficulty.rotation, difficulty.rotation),
+        RNG.uniform(-profile.rotation, profile.rotation),
         resample=Image.Resampling.BICUBIC,
         expand=True,
         fillcolor=0,
     )
     mask = mask.crop(mask.getbbox())
 
-    # Keep each glyph wide enough for recognition and inside its visual cell.
-    target_h = _px(RNG.uniform(50, 60))
-    target_w = min(_px(43), max(_px(22), round(mask.width * target_h / mask.height)))
+    target_h = _px(RNG.uniform(54, 60))
+    target_w = min(_px(41), max(_px(23), round(mask.width * target_h / mask.height)))
     mask = mask.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
-    slot = WIDTH / LENGTH
-    cx = slot * (index + 0.5) + RNG.uniform(-2.5, 2.5)
-    cy = HEIGHT / 2 + RNG.uniform(-difficulty.position_jitter,
-                                  difficulty.position_jitter)
-    x = _px(cx) - mask.width // 2
-    y = _px(cy) - mask.height // 2
-    return Glyph(mask, x, y, _mass(mask))
+    return Glyph(
+        mask=mask,
+        center_x=WIDTH / LENGTH * (index + 0.5) + RNG.uniform(-1.5, 1.5),
+        center_y=HEIGHT / 2 + RNG.uniform(-profile.position_jitter,
+                                         profile.position_jitter),
+        weight=_mass(mask),
+        phase_x=RNG.uniform(0, math.tau),
+        phase_y=RNG.uniform(0, math.tau),
+        band_phase=RNG.uniform(0, math.tau),
+        band_offset=RNG.uniform(-0.40, 0.40),
+        upper_width=RNG.uniform(*profile.band_width),
+        lower_width=RNG.uniform(*profile.band_width),
+        ink=RNG.choice(palette.ink),
+    )
 
 
-def _interpolate(anchors: list[tuple[float, float, float]], x: float) -> tuple[float, float]:
-    """Smoothly interpolate the center and width of one continuous occluder."""
-    for index in range(len(anchors) - 1):
-        x0, y0, w0 = anchors[index]
-        x1, y1, w1 = anchors[index + 1]
+def _position(glyph: Glyph, theta: float, profile: Difficulty) -> tuple[int, int, int, int]:
+    """A smooth periodic translation preserves a glyph's identity over time."""
+    cx = glyph.center_x + profile.motion_x * math.sin(theta + glyph.phase_x)
+    cy = glyph.center_y + profile.motion_y * math.sin(theta + glyph.phase_y)
+    x = _px(cx) - glyph.mask.width // 2
+    y = _px(cy) - glyph.mask.height // 2
+    return x, y, x + glyph.mask.width, y + glyph.mask.height
+
+
+def _interpolate(
+    anchors: list[tuple[float, float, float]], x: float
+) -> tuple[float, float]:
+    """Construct a coherent ribbon using smooth interpolation."""
+    for i in range(len(anchors) - 1):
+        x0, y0, w0 = anchors[i]
+        x1, y1, w1 = anchors[i + 1]
         if x <= x1:
             t = max(0.0, min(1.0, (x - x0) / (x1 - x0)))
-            t = t * t * (3.0 - 2.0 * t)
+            t = t * t * (3 - 2 * t)
             return y0 + (y1 - y0) * t, w0 + (w1 - w0) * t
     return anchors[-1][1], anchors[-1][2]
 
 
-def _ribbon(glyphs: list[Glyph], level: float, difficulty: Difficulty) -> Occluder:
-    """
-    Construct a continuous opaque foreground object.
-
-    Visible boundary intersections provide ownership and continuation cues:
-    the foreground contour remains continuous while each glyph terminates
-    against it. The hidden glyph pixels are not placed in the output PNG.
-    """
-    anchors = []
-    for glyph in glyphs:
-        phase = RNG.uniform(-0.095, 0.095)
-        center = glyph.top + glyph.height * (level + phase)
-        width = RNG.uniform(*difficulty.band_width)
-        anchors.append((glyph.center_x, center, width))
-
-    # Extend beyond the left and right image edges to make the foreground
-    # appear as one continuous object rather than six isolated cutouts.
-    anchors.insert(0, (-5.0, anchors[0][1] + RNG.uniform(-4, 4), anchors[0][2]))
-    anchors.append((WIDTH + 5.0, anchors[-1][1] + RNG.uniform(-4, 4), anchors[-1][2]))
-
+def _ribbon(anchors: list[tuple[float, float, float]]) -> Occluder:
+    """Render the moving foreground object's own silhouette."""
+    anchors = [
+        (-6.0, anchors[0][1], anchors[0][2]),
+        *anchors,
+        (WIDTH + 6.0, anchors[-1][1], anchors[-1][2]),
+    ]
     upper = []
     lower = []
-    for x in range(-2, WIDTH + 3):
-        center, thickness = _interpolate(anchors, x)
-        upper.append((_px(x), _px(center - thickness / 2)))
-        lower.append((_px(x), _px(center + thickness / 2)))
+    for x in range(-3, WIDTH + 4, 2):
+        center, width = _interpolate(anchors, x)
+        upper.append((_px(x), _px(center - width / 2)))
+        lower.append((_px(x), _px(center + width / 2)))
 
     mask = Image.new("L", (_px(WIDTH), _px(HEIGHT)), 0)
     ImageDraw.Draw(mask).polygon(upper + lower[::-1], fill=255)
-    return Occluder(mask, [upper], [lower])
+    return Occluder(mask, upper, lower)
 
 
-def _panels(glyphs: list[Glyph], level: float, difficulty: Difficulty) -> Occluder:
-    """Generate staggered opaque slats, each spanning one to three glyphs."""
-    mask = Image.new("L", (_px(WIDTH), _px(HEIGHT)), 0)
-    draw = ImageDraw.Draw(mask)
-    upper_edges = []
-    lower_edges = []
-
-    start = 0
-    while start < len(glyphs):
-        count = min(len(glyphs) - start, RNG.choice((1, 1, 2, 2, 3)))
-        group = glyphs[start:start + count]
-        left = group[0].x / SUPERSAMPLE - RNG.uniform(2, 9)
-        right = (group[-1].x + group[-1].mask.width) / SUPERSAMPLE + RNG.uniform(2, 9)
-
-        anchors = []
-        for glyph in group:
-            center = glyph.top + glyph.height * (level + RNG.uniform(-0.08, 0.08))
-            anchors.append((glyph.center_x, center, RNG.uniform(*difficulty.band_width)))
-
-        # Slanted ends and angular seams create a different visual topology
-        # from smooth continuous ribbons.
-        anchors.insert(0, (left, anchors[0][1] + RNG.uniform(-6, 6), anchors[0][2]))
-        anchors.append((right, anchors[-1][1] + RNG.uniform(-6, 6), anchors[-1][2]))
-
-        upper = [(_px(x), _px(y - width / 2)) for x, y, width in anchors]
-        lower = [(_px(x), _px(y + width / 2)) for x, y, width in anchors]
-        skew = _px(RNG.uniform(-3, 3))
-        lower[0] = (lower[0][0] + skew, lower[0][1])
-        lower[-1] = (lower[-1][0] + skew, lower[-1][1])
-
-        draw.polygon(upper + lower[::-1], fill=255)
-        upper_edges.append(upper)
-        lower_edges.append(lower)
-        start += count
-
-    return Occluder(mask, upper_edges, lower_edges)
-
-
-def _coverage(glyph: Glyph, occlusion: Image.Image) -> float:
-    """Measure the fraction of the actual glyph ink hidden by an occluder."""
-    overlap = ImageChops.multiply(glyph.mask, occlusion.crop(glyph.box))
-    return _mass(overlap) / glyph.weight
-
-
-def _choose_occluders(
-    glyphs: list[Glyph], difficulty: Difficulty, style: str
-) -> tuple[Occluder, Occluder] | None:
+def _frame_geometry(
+    glyphs: list[Glyph], theta: float, profile: Difficulty
+) -> FrameGeometry:
     """
-    Use rejection sampling to enforce visibility bounds for every character.
+    Compute independent, periodic foreground and glyph motion.
 
-    Both ribbons must intersect every glyph. Their combined coverage must be
-    within the difficulty interval. A score favors balanced coverage rather
-    than a single character that is disproportionately difficult.
+    The two occluders scan across different portions of each glyph.
+    Their boundaries remain continuous, establishing foreground depth.
     """
-    best = None
-    best_score = math.inf
+    boxes = [_position(glyph, theta, profile) for glyph in glyphs]
+    upper_anchors = []
+    lower_anchors = []
 
-    if style == "woven":
-        upper_builder, lower_builder = _ribbon, _ribbon
-    elif style == "mosaic":
-        upper_builder, lower_builder = _panels, _panels
-    else:
-        upper_builder, lower_builder = RNG.choice(
-            ((_ribbon, _panels), (_panels, _ribbon))
+    for glyph, box in zip(glyphs, boxes):
+        x = (box[0] + box[2]) / (2 * SCALE)
+        top = box[1] / SCALE
+        height = glyph.mask.height / SCALE
+        phase = theta + glyph.band_phase
+
+        upper_y = top + height * (0.25 + 0.20 * math.sin(phase))
+        lower_y = top + height * (0.71 + 0.20 * math.sin(phase + glyph.band_offset))
+        upper_w = glyph.upper_width + 0.9 * math.sin(phase + 0.6)
+        lower_w = glyph.lower_width + 0.9 * math.cos(phase + 0.9)
+
+        # Prevent the two objects merging into one solid rectangular mask.
+        min_separation = (upper_w + lower_w) / 2 + 2.5
+        if lower_y - upper_y < min_separation:
+            adjust = (min_separation - (lower_y - upper_y)) / 2
+            upper_y -= adjust
+            lower_y += adjust
+
+        upper_anchors.append((x, upper_y, upper_w))
+        lower_anchors.append((x, lower_y, lower_w))
+
+    return FrameGeometry(boxes, (_ribbon(upper_anchors), _ribbon(lower_anchors)))
+
+
+def _validate_sequence(
+    glyphs: list[Glyph], profile: Difficulty, phase: float
+) -> list[FrameGeometry] | None:
+    """
+    Quantitatively validate temporal completion.
+
+    1. Every character is partly concealed in every frame.
+    2. No character is excessively concealed in any frame.
+    3. Each character has adequate mean concealment across the sequence.
+    4. The cumulative union of visible fragments exposes enough glyph detail.
+
+    Cumulative masks are measured in glyph-local coordinates so character
+    translation does not falsely count pixels as newly visible. Neither
+    these masks nor the coverage statistics are sent to the browser.
+    """
+    seen = [Image.new("L", glyph.mask.size, 0) for glyph in glyphs]
+    coverage_totals = [0.0] * len(glyphs)
+    sequence = []
+
+    for frame in range(profile.frames):
+        theta = phase + math.tau * frame / profile.frames
+        geometry = _frame_geometry(glyphs, theta, profile)
+        obscured = ImageChops.lighter(
+            geometry.occluders[0].mask, geometry.occluders[1].mask
         )
 
-    for _ in range(48):
-        ribbons = (
-            upper_builder(glyphs, RNG.uniform(0.26, 0.37), difficulty),
-            lower_builder(glyphs, RNG.uniform(0.63, 0.74), difficulty),
-        )
-        combined = ImageChops.lighter(ribbons[0].mask, ribbons[1].mask)
-        fractions = [_coverage(glyph, combined) for glyph in glyphs]
+        for i, (glyph, box) in enumerate(zip(glyphs, geometry.boxes)):
+            local = obscured.crop(box)
+            visible = ImageChops.multiply(glyph.mask, ImageChops.invert(local))
+            hidden_fraction = 1.0 - _mass(visible) / glyph.weight
 
-        if not all(difficulty.min_occlusion <= fraction <= difficulty.max_occlusion
-                   for fraction in fractions):
-            continue
+            if not profile.min_occlusion <= hidden_fraction <= profile.max_occlusion:
+                return None
 
-        # Ensure two separate contour interruptions, not a single small nick.
-        if not all(_coverage(glyph, ribbon.mask) >= 0.025
-                   for glyph in glyphs for ribbon in ribbons):
-            continue
+            coverage_totals[i] += hidden_fraction
+            seen[i] = ImageChops.lighter(seen[i], visible)
 
-        score = sum((fraction - difficulty.target_occlusion) ** 2
-                    for fraction in fractions)
-        if score < best_score:
-            best, best_score = ribbons, score
+        sequence.append(geometry)
 
-        # Stop if coverage is already close to the target on every glyph.
-        if all(abs(fraction - difficulty.target_occlusion) <= 0.055
-               for fraction in fractions):
-            return ribbons
+    for i, glyph in enumerate(glyphs):
+        mean = coverage_totals[i] / profile.frames
+        cumulative = _mass(seen[i]) / glyph.weight
 
-    return best
+        if not profile.min_mean_occlusion <= mean <= profile.max_mean_occlusion:
+            return None
+        if cumulative < profile.min_temporal_visibility:
+            return None
+
+    return sequence
 
 
 def _background(palette: Palette) -> Image.Image:
-    """Create a lightly textured backdrop without answer-like distractors."""
-    size = (_px(WIDTH), _px(HEIGHT))
-    image = Image.new("RGB", size, palette.background)
-    draw = ImageDraw.Draw(image)
+    """Use a stable, lightly textured background to avoid animation flicker."""
+    canvas = Image.new("RGB", (_px(WIDTH), _px(HEIGHT)), palette.background)
+    draw = ImageDraw.Draw(canvas)
+    for _ in range(300):
+        x = RNG.randrange(canvas.width)
+        y = RNG.randrange(canvas.height)
+        draw.line(
+            (x, y, x + RNG.randint(1, _px(3)), y + RNG.randint(-1, 1)),
+            fill=_tone(palette.background, RNG.randint(-15, 6)),
+            width=1,
+        )
+    return canvas
 
-    # Random faint fibers and grain reduce dependence on flat backgrounds.
-    for _ in range(420):
-        x = RNG.randrange(size[0])
-        y = RNG.randrange(size[1])
-        color = _tone(palette.background, RNG.randint(-18, 7))
-        draw.line((x, y, x + RNG.randint(1, _px(3)), y + RNG.randint(-2, 2)),
-                  fill=color, width=1)
-    return image
+
+def _foreground_texture(
+    size: tuple[int, int], color: tuple[int, int, int]
+) -> Image.Image:
+    canvas = Image.new("RGB", size, color)
+    draw = ImageDraw.Draw(canvas)
+    spacing = _px(RNG.uniform(4, 7))
+    for x in range(-size[1], size[0] + size[1], spacing):
+        draw.line(
+            (x, 0, x + size[1] // 2, size[1]),
+            fill=_tone(color, RNG.randint(-10, 10)),
+            width=1,
+        )
+    return canvas
 
 
-def _draw_foreground(
-    canvas: Image.Image, ribbon: Occluder, palette: Palette, index: int
-) -> None:
-    """Composite an opaque textured occluder with subtle depth cues."""
-    # Shadow reinforces the foreground/background ordering.
-    shadow = ImageChops.offset(ribbon.mask, 0, _px(1.5))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(_px(1.1)))
-    shadow = shadow.point(lambda value: round(value * 0.16))
-    canvas.paste(palette.edge, (0, 0, *canvas.size), shadow)
+def _render(
+    geometry: FrameGeometry,
+    glyphs: list[Glyph],
+    base: Image.Image,
+    textures: tuple[Image.Image, Image.Image],
+    palette: Palette,
+) -> Image.Image:
+    """Flatten glyphs and foreground into one raster frame."""
+    canvas = base.copy()
+    for glyph, box in zip(glyphs, geometry.boxes):
+        canvas.paste(glyph.ink, box, glyph.mask)
 
-    fill = palette.foreground[index]
-    texture = Image.new("RGB", canvas.size, fill)
-    draw = ImageDraw.Draw(texture)
-    spacing = _px(RNG.uniform(3.5, 6.0))
+    for occluder, texture in zip(geometry.occluders, textures):
+        # Depth cue: a subtle shadow beneath the opaque foreground object.
+        shadow = ImageChops.offset(occluder.mask, 0, _px(1.0))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(_px(0.75)))
+        shadow = shadow.point(lambda value: round(value * 0.12))
+        canvas.paste(palette.edge, (0, 0, *canvas.size), shadow)
 
-    # The foreground has its own continuous material texture.
-    for x in range(-canvas.height, canvas.width + canvas.height, spacing):
-        delta = RNG.randint(-14, 14)
-        draw.line((x, 0, x + canvas.height // 2, canvas.height),
-                  fill=_tone(fill, delta), width=1)
+        # Completely replace hidden glyph pixels with foreground pixels.
+        canvas.paste(texture, (0, 0), occluder.mask)
+        edges = ImageDraw.Draw(canvas)
+        edges.line(occluder.upper, fill=palette.highlight, width=1)
+        edges.line(occluder.lower, fill=palette.edge, width=1)
 
-    canvas.paste(texture, (0, 0), ribbon.mask)
-    # Crisp upper and lower boundaries establish figure-ground separation.
-    edges = ImageDraw.Draw(canvas)
-    for upper, lower in zip(ribbon.upper_edges, ribbon.lower_edges):
-        edges.line(upper, fill=palette.highlight, width=_px(0.7))
-        edges.line(lower, fill=palette.edge, width=_px(0.55))
+    return canvas.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
 
 
 def create_captcha(difficulty: str = DEFAULT_DIFFICULTY) -> tuple[str, bytes]:
     """
-    Return (answer, PNG bytes) for one new perceptual completion challenge.
+    Return (answer, animated PNG bytes).
 
-    Existing callers can continue to use create_captcha() with no arguments.
-    Optional difficulty values: "advanced" (default), "balanced".
-
-    The returned PNG contains only flattened RGB pixels. Answer text,
-    glyph masks, and occluder geometry are not embedded as metadata.
+    A full animation contains 24 distinct frames and repeats automatically.
+    The answer is generated once and remains the same across all frames.
+    Each complete character is inferred from complementary visible fragments.
     """
     try:
         profile = DIFFICULTIES[difficulty]
     except KeyError as error:
         raise ValueError(f"Unknown CAPTCHA difficulty: {difficulty!r}") from error
 
-    answer = "".join(secrets.choice(ALPHABET) for _ in range(LENGTH))
+    answer = "".join(secrets.choice(CHARACTERS) for _ in range(LENGTH))
     palette = RNG.choice(PALETTES)
-    style = RNG.choice(("woven", "hybrid", "mosaic"))
 
-    # Keep the randomly chosen answer fixed when retrying layouts; do not bias
-    # the answer distribution toward characters that are easier to render.
-    # Never silently substitute an unobscured challenge.
-    for _ in range(12):
-        glyphs = [_glyph(character, i, profile) for i, character in enumerate(answer)]
-        ribbons = _choose_occluders(glyphs, profile, style)
-        if ribbons is not None:
+    # Keep the answer unchanged while rejecting invalid motion layouts,
+    # preventing a bias toward easily drawn characters.
+    for _ in range(MAX_LAYOUT_ATTEMPTS):
+        glyphs = [
+            _glyph(character, i, profile, palette)
+            for i, character in enumerate(answer)
+        ]
+        sequence = _validate_sequence(glyphs, profile, RNG.uniform(0, math.tau))
+        if sequence is not None:
             break
     else:
-        raise RuntimeError("Unable to generate a CAPTCHA within visibility limits.")
+        raise RuntimeError("Unable to generate a valid temporal CAPTCHA layout.")
 
-    canvas = _background(palette)
-    for glyph in glyphs:
-        ink = RNG.choice(palette.ink)
-        canvas.paste(ink, glyph.box, glyph.mask)
+    base = _background(palette)
+    textures = (
+        _foreground_texture(base.size, palette.foreground[0]),
+        _foreground_texture(base.size, palette.foreground[1]),
+    )
+    rendered = [_render(geometry, glyphs, base, textures, palette)
+                for geometry in sequence]
 
-    for index, ribbon in enumerate(ribbons):
-        _draw_foreground(canvas, ribbon, palette, index)
+    # Quantize every flattened frame using one shared color palette. Avoid
+    # per-frame palettes and dithering, which can introduce distracting visual
+    # flicker. This also limits the memory consumed by stored challenges.
+    palette_reference = rendered[0].quantize(
+        colors=PALETTE_COLORS,
+        method=Image.Quantize.MEDIANCUT,
+        dither=Image.Dither.NONE,
+    )
+    indexed = [
+        frame.quantize(palette=palette_reference, dither=Image.Dither.NONE)
+        for frame in rendered
+    ]
 
-    # Supersampling yields smooth contours at the original application size.
-    canvas = canvas.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+    # APNG is supported by the original image/png route. Only the flattened
+    # animation is encoded; no answer string or complete glyph masks are added.
     output = io.BytesIO()
-    canvas.save(output, format="PNG", optimize=True)
+    indexed[0].save(
+        output,
+        format="PNG",
+        save_all=True,
+        append_images=indexed[1:],
+        duration=profile.frame_ms,
+        loop=0,
+        disposal=0,
+        blend=0,
+        compress_level=6,
+    )
     return answer, output.getvalue()
