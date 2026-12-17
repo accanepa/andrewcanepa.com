@@ -1,99 +1,65 @@
-Personal portfolio web application demonstrating software engineering, DevSecOps, and security automation through an integrated CI/CD pipeline, automated security testing, and secure deployment practices.
+# andrewcanepa.com
 
-**Project status:** In development. The architecture, security controls, and pipeline described below represent the planned implementation.
+[![Rust CI and Cloudflare CD](https://github.com/accanepa/andrewcanepa.com/actions/workflows/rust.yml/badge.svg?branch=main&event=push)](https://github.com/accanepa/andrewcanepa.com/actions/workflows/rust.yml)
 
-## Overview
+[Live portfolio](https://andrewcanepa.com/) · [Rust guide](prod/README.md) · [GitHub Actions](https://github.com/accanepa/andrewcanepa.com/actions) · [LinkedIn](https://www.linkedin.com/in/andrew-canepa/)
 
-This project is designed to showcase my professional experience, technical skills, education, and cybersecurity projects while serving as a practical demonstration of the secure software development lifecycle.
+I built this portfolio to share my work in software engineering, DevSecOps, and security automation. I prototyped the animated CAPTCHA in **Python with FastAPI**, then ported the application to **Rust with Axum** and deployed it on **Cloudflare Containers**.
 
-The goal is to develop an initial Python 3 web application, transition its application logic to Rust, and deploy the production application through Cloudflare. Security is incorporated throughout the development process, from initial design and implementation to automated testing, deployment, and continuous monitoring.
+I designed the [release workflow](.github/workflows/rust.yml) so the image that passes security checks is the image that goes live. GitHub Actions builds it once, verifies its checksum before publishing, and deploys it by its registry digest.
 
-## Project Objectives
+## Run the portfolio locally
 
-* Develop a responsive and accessible portfolio application.
-* Build and validate application logic using Python 3 before transitioning to Rust.
-* Implement a REST API to support dynamic application functionality.
-* Develop a custom CAPTCHA to demonstrate bot mitigation and secure request validation.
-* Automate application builds, testing, security scanning, and deployment.
-* Manage infrastructure and deployment configuration through version control.
-* Document security decisions, architecture, and development practices.
+Install [stable Rust and Cargo](https://rustup.rs/), Git, and a native linker for your platform. You can run the Rust application without Python, Docker, or Cloudflare credentials.
 
-## Planned Technology Stack
-
-| Category | Technology |
-| :--- | :--- |
-| Programming languages | Python 3, Rust |
-| Prototype framework | FastAPI |
-| Frontend | Leptos, HTML, CSS, WebAssembly |
-| Backend | Axum, Cloudflare Workers Rust SDK |
-| Package management | pip, Cargo |
-| Version control | Git, GitHub |
-| CI/CD | GitHub Actions |
-| Deployment | Cloudflare Workers, Wrangler |
-| Infrastructure as Code | Terraform |
-| Testing | pytest, Cargo Test |
-| Code quality | Ruff, Rustfmt, Clippy |
-| Static application security testing (SAST) | Bandit, Semgrep |
-| Software composition analysis (SCA) | pip-audit, Cargo Audit, Dependabot |
-| Secret scanning | Gitleaks |
-| Dynamic application security testing (DAST) | OWASP ZAP |
-| Application security | Cloudflare WAF, custom CAPTCHA |
-| Challenge state | Cloudflare Durable Objects, subject to implementation |
-
-## Application Architecture
-
-```mermaid
-flowchart TD
-    A[Website Visitor] --> B[Cloudflare]
-    B --> C[Leptos Frontend]
-    C --> D[Axum REST API]
-    D --> E[Rust CAPTCHA Engine]
-    E --> F[Cloudflare Durable Objects]
+```sh
+git clone https://github.com/accanepa/andrewcanepa.com.git
+cd andrewcanepa.com/prod
+cargo run --release --locked
 ```
 
-The production application is intended to serve its frontend and API through Cloudflare Workers. Rust dependencies will be evaluated for WebAssembly compatibility before deployment.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) to see the verification page. Press `Ctrl+C` to stop the server. The [Rust guide](prod/README.md) covers automatic reload, configuration, and testing.
 
-## DevSecOps Pipeline
+## How a request reaches the portfolio
 
 ```mermaid
-flowchart TD
-    A[GitHub Push or Pull Request] --> B[Formatting and Linting]
-    B --> C[Unit and Integration Tests]
-    C --> D[SAST, Dependency and Secret Scanning]
-    D --> E[Build Application]
-    E --> F[Deploy to Staging]
-    F --> G[DAST and Integration Testing]
-    G --> H{Security and Quality Gates Passed?}
-    H -->|Yes| I[Approved Production Deployment]
-    H -->|No| J[Block Deployment and Remediate]
-    I --> K[Monitoring and Feedback]
+flowchart LR
+    B["Browser"] --> W["Cloudflare Worker"]
+    W -->|HTTP| R["403 Forbidden"]
+    W -->|HTTPS| D["Durable Object"]
+    D --> C["Cloudflare Container<br/>Rust and Axum"]
 ```
 
-GitHub Actions will automate the pipeline. Production deployment will be restricted to approved changes that satisfy the defined security and quality requirements. Cloudflare credentials will be managed through GitHub Secrets and scoped to the minimum required permissions.
+The [Worker](cloudflare/worker.mjs) rejects public HTTP requests and adds HTTP Strict Transport Security to responses from the application. The Durable Object starts the container when needed and forwards requests to the Rust service.
 
-## Security Features
+[Axum](prod/src/main.rs) serves the verification form, checks submissions, and grants temporary access to the [portfolio](prod/pages/content.html). The browser receives the animation and a session cookie. The Rust process holds the expected answer and session state in memory, so restarting the container clears active sessions.
 
-* Server side input validation and secure error handling
-* CAPTCHA challenge expiration, attempt limits, and replay prevention
-* Accessible alternatives to visual CAPTCHA challenges
-* Rate limiting and bot mitigation
-* HTTPS and secure HTTP response headers
-* Dependency vulnerability management and automated security scanning
-* Protection of sensitive configuration and deployment credentials
-* Security event logging and application monitoring
+## From commit to production
 
-The custom CAPTCHA is an educational security engineering component, not a guarantee of bot prevention. It will be evaluated alongside other protective controls before production use.
+The [GitHub Actions workflow](.github/workflows/rust.yml) runs on branch pushes, pull requests, a daily schedule, and manual requests. **Only a push to `main` can deploy.** This includes documentation changes. The release job waits for all five checks to pass.
 
-## Development Roadmap
+| Check | What it verifies |
+| --- | --- |
+| Rust | Release tests and compilation pass, formatting is consistent, and Clippy reports no warnings. |
+| Dependencies | Cargo Audit checks the locked Rust dependencies against RustSec advisories. |
+| Source | Gitleaks scans the checkout and commit history. Actionlint, Bash, and jq check the workflow and deployment files. |
+| Deployment tools | Node.js checks the Worker syntax. npm audits Wrangler dependencies and blocks high or critical findings. |
+| Container | Grype blocks high or critical findings, including those without a published fix. Runtime tests check the container user, cookies, response headers, and access controls. |
 
-* [ ] Establish repository structure and development environment.
-* [ ] Develop the Python 3 prototype.
-* [ ] Implement the custom CAPTCHA and associated security tests.
-* [ ] Convert the prototype to Rust and verify equivalent functionality.
-* [ ] Establish the automated DevSecOps pipeline.
-* [ ] Configure Cloudflare staging and production environments.
-* [ ] Perform application security and integration testing.
-* [ ] Deploy the production Rust web application.
-* [ ] Document architecture, installation, testing, and maintenance procedures.
+The release job also verifies the audited Wrangler manifest and lockfile before installing the deployment tools. The [deployment script](cloudflare/deploy.sh) publishes the image and Worker using the [custom domain configuration](cloudflare/config.json). Public preview URLs are disabled.
 
-Local installation and deployment instructions will be added as the corresponding application components become available.
+## Explore the code
+
+* Compare the [FastAPI prototype](poc/main.py) with the [Axum implementation](prod/src/main.rs) to see how each handles the same verification flow.
+* See how the [Rust renderer](prod/src/captcha.rs) creates an animated PNG using bundled fonts. The [verification page](prod/pages/challenge.html) works without JavaScript.
+* Inspect the [Dockerfile](cloudflare/Dockerfile) to see how a static Rust binary and font license notices form the final image. The application runs without root privileges.
+
+## Design limits
+
+The CAPTCHA is an experiment in bot mitigation. The portfolio source is public, and solving the challenge does not verify a visitor’s identity. The current flow requires visitors to read an animation within a time limit. Visitors who cannot see the image need a nonvisual way to continue.
+
+## Author
+
+**Andrew Canepa** · United States Air Force veteran and Cyber Operations student at the University of Arizona
+
+[GitHub](https://github.com/accanepa) · [Website support](mailto:administrator@andrewcanepa.com)
