@@ -504,7 +504,9 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64",
+ "flate2",
  "fontdue",
+ "form_urlencoded",
  "image",
  "png",
  "rand",

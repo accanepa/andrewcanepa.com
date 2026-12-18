@@ -1,44 +1,40 @@
 //! Axum web application preserving the PoC's server-side verification flow.
 mod captcha;
+mod web;
 
 use axum::{
-    body::Body,
-    extract::{rejection::FormRejection, DefaultBodyLimit, Form, Query, Request, State},
+    body::Bytes,
+    extract::{ConnectInfo, DefaultBodyLimit, Query, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
-    middleware::{self, Next},
-    response::{Html, IntoResponse, Response},
+    middleware,
+    response::{IntoResponse, Response},
     routing::{get, post},
     Router,
 };
-use base64::{
-    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
-    Engine,
-};
-use captcha::{create_captcha, Difficulty, LENGTH};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use captcha::{create_captcha, Difficulty, CHALLENGE_TTL, LENGTH};
 use rand::{rngs::OsRng, RngCore};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     env,
-    sync::{Arc, Mutex, OnceLock},
+    net::{IpAddr, SocketAddr},
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
 
 const COOKIE: &str = "captcha_session";
-const CHALLENGE_TTL: u64 = 10;
 const ACCESS_TTL: u64 = 30;
 const MAX_SESSIONS: usize = 1000;
-const HTML: &str = include_str!("../pages/content.html");
-const CHALLENGE: &str = include_str!("../pages/challenge.html");
-const POLICY: &str = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+const MAX_RENDERERS: usize = 2;
+const CHALLENGES_PER_MINUTE: usize = 30;
+const WINDOW: Duration = Duration::from_secs(60);
 
-#[derive(Clone)]
 struct Session {
     expires_at: Instant,
     answer: Option<String>,
-    image: Option<Arc<[u8]>>,
+    image: Option<Bytes>,
     verified: bool,
 }
 impl Session {
@@ -60,43 +56,166 @@ impl Session {
     }
 }
 
+#[derive(Default)]
+struct Store {
+    sessions: HashMap<String, Session>,
+    rendering: usize,
+    recent: HashMap<IpAddr, VecDeque<Instant>>,
+    last_cleanup: Option<Instant>,
+}
+
+impl Store {
+    fn current(&mut self, id: &str) -> Option<&Session> {
+        if self.sessions.get(id)?.expires_at <= Instant::now() {
+            self.sessions.remove(id);
+            return None;
+        }
+        self.sessions.get(id)
+    }
+
+    fn reserve(&mut self, peer: IpAddr, old: &str) -> Result<(), Rejection> {
+        if self.current(old).is_some_and(|s| s.verified) {
+            return Err(Rejection::Verified);
+        }
+        let now = Instant::now();
+        if self
+            .last_cleanup
+            .is_none_or(|last| now.duration_since(last) >= Duration::from_secs(1))
+        {
+            self.sessions.retain(|_, session| session.expires_at > now);
+            self.recent.retain(|_, times| {
+                times
+                    .back()
+                    .is_some_and(|&t| now.duration_since(t) < WINDOW)
+            });
+            self.last_cleanup = Some(now);
+        }
+        // A refresh can replace its own slot even when the session table is full.
+        if self.rendering >= MAX_RENDERERS
+            || (self.sessions.len() + self.rendering >= MAX_SESSIONS
+                && !self.sessions.contains_key(old))
+            || (self.recent.len() >= MAX_SESSIONS && !self.recent.contains_key(&peer))
+        {
+            return Err(Rejection::Busy);
+        }
+        let times = self.recent.entry(peer).or_default();
+        while times
+            .front()
+            .is_some_and(|&t| now.duration_since(t) >= WINDOW)
+        {
+            times.pop_front();
+        }
+        if times.len() >= CHALLENGES_PER_MINUTE {
+            return Err(Rejection::Limited(
+                WINDOW.as_secs() - now.duration_since(times[0]).as_secs(),
+            ));
+        }
+        times.push_back(now);
+        self.sessions.remove(old);
+        self.rendering += 1;
+        Ok(())
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Rejection {
+    Verified,
+    Busy,
+    Limited(u64),
+}
+
+impl IntoResponse for Rejection {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Verified => redirect("/content"),
+            Self::Busy => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                [(header::RETRY_AFTER, "1")],
+                "Server busy. Try again shortly.",
+            )
+                .into_response(),
+            Self::Limited(wait) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(header::RETRY_AFTER, wait.to_string())],
+                format!("Please retry in {wait} seconds."),
+            )
+                .into_response(),
+        }
+    }
+}
+
 struct AppState {
-    sessions: Mutex<HashMap<String, Session>>,
-    secure_cookie: bool,
+    store: Mutex<Store>,
+    site: web::Site,
     difficulty: Difficulty,
 }
 impl AppState {
     fn new(secure_cookie: bool, difficulty: Difficulty) -> Self {
         Self {
-            sessions: Mutex::new(HashMap::new()),
-            secure_cookie,
+            store: Mutex::new(Store::default()),
+            site: web::Site::new(secure_cookie),
             difficulty,
         }
     }
 }
 type Shared = Arc<AppState>;
-fn remove_expired(sessions: &mut HashMap<String, Session>) {
-    let now = Instant::now();
-    sessions.retain(|_, s| s.expires_at > now);
+
+// The blocking worker owns its reservation even if the client disconnects.
+// Unwinding or failing to render also returns the slot.
+struct RenderSlot {
+    state: Shared,
+    pending: bool,
 }
+
+impl RenderSlot {
+    fn reserve(state: Shared, peer: IpAddr, old: &str) -> Result<Self, Rejection> {
+        state.store.lock().unwrap().reserve(peer, old)?;
+        Ok(Self {
+            state,
+            pending: true,
+        })
+    }
+
+    fn render(mut self) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+        let (answer, image) = create_captcha(self.state.difficulty)?;
+        let id = new_token();
+        // Convert the reservation to a live session in one critical section.
+        let mut store = self.state.store.lock().unwrap();
+        store
+            .sessions
+            .insert(id.clone(), Session::challenge(answer, image));
+        store.rendering -= 1;
+        self.pending = false;
+        Ok(id)
+    }
+}
+
+impl Drop for RenderSlot {
+    fn drop(&mut self) {
+        if self.pending {
+            self.state.store.lock().unwrap().rendering -= 1;
+        }
+    }
+}
+
 fn new_token() -> String {
     let mut bytes = [0; 32];
     OsRng.fill_bytes(&mut bytes);
     URL_SAFE_NO_PAD.encode(bytes)
 }
-fn token(headers: &HeaderMap) -> String {
+fn token(headers: &HeaderMap) -> &str {
     for value in headers.get_all(header::COOKIE) {
         if let Ok(s) = value.to_str() {
             for item in s.split(';') {
                 if let Some((name, value)) = item.trim().split_once('=') {
                     if name == COOKIE {
-                        return value.to_owned();
+                        return value;
                     }
                 }
             }
         }
     }
-    String::new()
+    ""
 }
 fn session_cookie(response: &mut Response, token: &str, ttl: u64, secure: bool) {
     let suffix = if secure { "; Secure" } else { "" };
@@ -116,54 +235,6 @@ fn session_cookie(response: &mut Response, token: &str, ttl: u64, secure: bool) 
 fn redirect(path: &'static str) -> Response {
     (StatusCode::SEE_OTHER, [(header::LOCATION, path)]).into_response()
 }
-// Use the same placeholders as the corrected Python project's challenge.html.
-// Only known, server-controlled values are inserted; no visitor input is interpolated.
-fn render_challenge(error: bool) -> String {
-    let status_message = if error {
-        "<p class=\"error\" role=\"alert\">Incorrect or expired code. Try the new image.</p>"
-    } else {
-        ""
-    };
-    CHALLENGE
-        .replace("$code_length", &LENGTH.to_string())
-        .replace("$ttl_seconds", &CHALLENGE_TTL.to_string())
-        .replace("$status_message", status_message)
-}
-
-// Hash only the trusted inline script already present in the supplied portfolio.
-// HTML parsing normalizes CRLF and CR to LF before CSP computes the script hash.
-fn portfolio_policy() -> &'static HeaderValue {
-    static VALUE: OnceLock<HeaderValue> = OnceLock::new();
-    VALUE.get_or_init(|| {
-        let normalized=HTML.replace("\r\n","\n").replace('\r',"\n");
-        let script=normalized.split_once("<script>").and_then(|(_,s)|s.split_once("</script>"))
-            .map(|(s,_)|s).expect("portfolio's inline script must exist");
-        let hash=STANDARD.encode(Sha256::digest(script.as_bytes()));
-        let policy=format!("default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'sha256-{hash}'; connect-src https://api.github.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-        HeaderValue::from_str(&policy).unwrap()
-    })
-}
-async fn security_headers(request: Request, next: Next) -> Response {
-    let mut r = next.run(request).await;
-    let h = r.headers_mut();
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    h.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    h.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    if !h.contains_key(header::CONTENT_SECURITY_POLICY) {
-        h.insert(
-            header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(POLICY),
-        );
-    }
-    r
-}
-
 #[derive(Deserialize, Default)]
 struct IndexQuery {
     #[serde(default)]
@@ -172,139 +243,133 @@ struct IndexQuery {
 
 async fn index(
     State(state): State<Shared>,
-    headers: HeaderMap,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Query(query): Query<IndexQuery>,
+    request: Request,
 ) -> Response {
-    let old_token = token(&headers);
-    // Rendering is CPU-bound; avoid blocking Axum's async executor. Maintain
-    // the original process-wide lock to keep session capacity accounting atomic.
-    match tokio::task::spawn_blocking(move || {
-        let mut sessions = state.sessions.lock().unwrap();
-        remove_expired(&mut sessions);
-        if sessions.get(&old_token).is_some_and(|s| s.verified) {
-            return redirect("/content");
-        }
-        sessions.remove(&old_token);
-        if sessions.len() >= MAX_SESSIONS {
+    let headers = request.headers();
+    let peer = state.site.peer(headers, addr.ip());
+    let slot = match RenderSlot::reserve(state.clone(), peer, token(headers)) {
+        Ok(slot) => slot,
+        Err(error) => return error.into_response(),
+    };
+    let result = tokio::task::spawn_blocking(move || slot.render()).await;
+    let id = match result {
+        Ok(Ok(id)) => id,
+        Ok(Err(e)) => {
+            eprintln!("CAPTCHA generation failed: {e}");
             return (
                 StatusCode::SERVICE_UNAVAILABLE,
-                Html("Server busy. Please try again shortly."),
+                "Unable to generate a code. Try again shortly.",
             )
                 .into_response();
         }
-        let (answer, image) = match create_captcha(state.difficulty) {
-            Ok(value) => value,
-            Err(e) => {
-                eprintln!("CAPTCHA generation failed: {e}");
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "Unable to generate CAPTCHA. Please try again.",
-                )
-                    .into_response();
-            }
-        };
-        let id = new_token();
-        sessions.insert(id.clone(), Session::challenge(answer, image));
-        let mut response = Html(render_challenge(query.error == "captcha")).into_response();
-        session_cookie(&mut response, &id, CHALLENGE_TTL, state.secure_cookie);
-        response
-    })
-    .await
-    {
-        Ok(response) => response,
         Err(e) => {
             eprintln!("CAPTCHA worker failed: {e}");
-            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+            return (StatusCode::INTERNAL_SERVER_ERROR, "Service unavailable.").into_response();
         }
+    };
+    let page = if query.error == "captcha" {
+        &web::RETRY
+    } else {
+        &web::CHALLENGE
+    };
+    let mut response = page.response(headers);
+    session_cookie(&mut response, &id, CHALLENGE_TTL, state.site.secure);
+    response
+}
+
+async fn captcha_image(State(state): State<Shared>, request: Request) -> Response {
+    let id = token(request.headers());
+    let image = state
+        .store
+        .lock()
+        .unwrap()
+        .current(id)
+        .and_then(|s| s.image.clone());
+    match image {
+        Some(bytes) => ([(header::CONTENT_TYPE, "image/png")], bytes).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
-async fn captcha_image(State(state): State<Shared>, headers: HeaderMap) -> Response {
-    let mut sessions = state.sessions.lock().unwrap();
-    remove_expired(&mut sessions);
-    if let Some(s) = sessions.get(&token(&headers)) {
-        if !s.verified {
-            if let Some(bytes) = &s.image {
-                return (
-                    [(header::CONTENT_TYPE, "image/png")],
-                    Body::from(bytes.to_vec()),
-                )
-                    .into_response();
-            }
-        }
-    }
-    StatusCode::NOT_FOUND.into_response()
-}
-
-#[derive(Deserialize, Default)]
-struct VerifyForm {
-    #[serde(default)]
-    answer: String,
-}
-
-async fn verify(
-    State(state): State<Shared>,
-    headers: HeaderMap,
-    form: Result<Form<VerifyForm>, FormRejection>,
-) -> Response {
+async fn verify(State(state): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    let mut answer = match web::read_answer(&headers, &body) {
+        Ok(answer) => answer,
+        Err(status) => return status.into_response(),
+    };
+    answer.make_ascii_uppercase();
     let id = token(&headers);
-    let mut sessions = state.sessions.lock().unwrap();
-    remove_expired(&mut sessions);
-    if sessions.get(&id).is_some_and(|s| s.verified) {
+    let mut store = state.store.lock().unwrap();
+    if store.current(id).is_some_and(|s| s.verified) {
         return redirect("/content");
     }
-    // Like the original optional field, an absent form is an empty answer.
-    // Malformed or oversized encoded forms retain the framework's rejection.
-    let form = match form {
-        Ok(Form(form)) => form,
-        Err(FormRejection::InvalidFormContentType(_)) => VerifyForm::default(),
-        Err(err) => return err.into_response(),
-    };
-    // A submission consumes the current challenge regardless of the result.
-    let answer = form.answer.trim().to_uppercase();
-    let correct = sessions
-        .remove(&id)
+    // Consume each challenge once. ASCII case conversion never expands the input.
+    let correct = store
+        .sessions
+        .remove(id)
         .and_then(|s| s.answer)
-        .is_some_and(|expected| bool::from(expected.as_bytes().ct_eq(answer.as_bytes())));
+        .is_some_and(|expected| {
+            answer.len() == LENGTH
+                && answer.is_ascii()
+                && bool::from(expected.as_bytes().ct_eq(answer.as_bytes()))
+        });
     if correct {
         let verified_token = new_token();
-        sessions.insert(verified_token.clone(), Session::access());
+        store
+            .sessions
+            .insert(verified_token.clone(), Session::access());
+        drop(store);
         let mut r = redirect("/content");
-        session_cookie(&mut r, &verified_token, ACCESS_TTL, state.secure_cookie);
+        session_cookie(&mut r, &verified_token, ACCESS_TTL, state.site.secure);
         r
     } else {
+        drop(store);
         let mut r = redirect("/?error=captcha");
-        session_cookie(&mut r, "", 0, state.secure_cookie);
+        session_cookie(&mut r, "", 0, state.site.secure);
         r
     }
 }
-async fn content(State(state): State<Shared>, headers: HeaderMap) -> Response {
-    let mut sessions = state.sessions.lock().unwrap();
-    remove_expired(&mut sessions);
-    if !sessions.get(&token(&headers)).is_some_and(|s| s.verified) {
+
+async fn content(State(state): State<Shared>, request: Request) -> Response {
+    let headers = request.headers();
+    let id = token(headers);
+    if !state
+        .store
+        .lock()
+        .unwrap()
+        .current(id)
+        .is_some_and(|s| s.verified)
+    {
         return redirect("/");
     }
-    let mut r = Html(HTML).into_response();
-    r.headers_mut()
-        .insert(header::CONTENT_SECURITY_POLICY, portfolio_policy().clone());
-    r
+    web::CONTENT.response(headers)
 }
-async fn reset(State(state): State<Shared>, headers: HeaderMap) -> Response {
-    state.sessions.lock().unwrap().remove(&token(&headers));
+
+async fn reset(State(state): State<Shared>, headers: HeaderMap, body: Bytes) -> Response {
+    if let Err(status) = web::read_answer(&headers, &body) {
+        return status.into_response();
+    }
+    let id = token(&headers);
+    state.store.lock().unwrap().sessions.remove(id);
     let mut r = redirect("/");
-    session_cookie(&mut r, "", 0, state.secure_cookie);
+    session_cookie(&mut r, "", 0, state.site.secure);
     r
 }
 
 fn app(state: Shared) -> Router {
     Router::new()
         .route("/", get(index))
+        .route("/favicon.svg", get(web::favicon))
         .route("/captcha.png", get(captcha_image))
         .route("/verify", post(verify))
         .route("/content", get(content))
         .route("/reset", post(reset))
-        .layer(DefaultBodyLimit::max(4096))
-        .layer(middleware::from_fn(security_headers))
+        .layer(DefaultBodyLimit::max(web::MAX_FORM_BYTES))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            web::security_headers,
+        ))
         .with_state(state)
 }
 
@@ -342,22 +407,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if secure {
         println!("Secure cookies enabled; use an HTTPS reverse proxy.");
     }
-    axum::serve(listener, app(state))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    axum::serve(
+        listener,
+        app(state).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use axum::body::to_bytes;
+    use axum::body::{to_bytes, Body};
     use tower::ServiceExt;
+    use web::render_challenge;
+
+    const HTML: &str = include_str!("../pages/content.html");
+    const CHALLENGE: &str = include_str!("../pages/challenge.html");
 
     async fn request(router: &Router, method: &str, path: &str, id: &str, body: &str) -> Response {
         let req = axum::http::Request::builder()
+            .extension(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 8000))))
+            .header(header::HOST, "localhost:8000")
             .method(method)
             .uri(path)
             .header(header::COOKIE, format!("{COOKIE}={id}"))
@@ -386,9 +460,9 @@ mod tests {
         assert!(CHALLENGE.contains("$status_message"));
         for error in [false, true] {
             let html = render_challenge(error);
-            assert!(html.contains("Enter the 6 characters"));
+            assert!(html.contains("Enter the 6 Characters."));
             assert!(html.contains("minlength=\"6\" maxlength=\"6\""));
-            assert!(html.contains("The code expires after 10 seconds."));
+            assert!(html.contains(&format!("--ticks: {CHALLENGE_TTL};")));
             assert!(html.contains("action=\"/verify\" method=\"post\""));
             assert!(html.contains("src=\"/captcha.png\""));
             assert_eq!(html.contains("Incorrect or expired code."), error);
@@ -412,7 +486,7 @@ mod tests {
         assert_eq!(challenge.status(), 200);
         let cookie = challenge.headers()[header::SET_COOKIE].to_str().unwrap();
         assert!(
-            cookie.contains("Max-Age=10")
+            cookie.contains(&format!("Max-Age={CHALLENGE_TTL}"))
                 && cookie.contains("HttpOnly")
                 && cookie.contains("SameSite=Strict")
         );
@@ -420,16 +494,17 @@ mod tests {
         assert_eq!(challenge.headers()[header::CACHE_CONTROL], "no-store");
         let id = response_token(&challenge);
         let real = state
-            .sessions
+            .store
             .lock()
             .unwrap()
+            .sessions
             .get(&id)
             .unwrap()
             .answer
             .clone()
             .unwrap();
         let html = to_bytes(challenge.into_body(), 100_000).await.unwrap();
-        assert!(String::from_utf8_lossy(&html).contains("Enter the 6 characters"));
+        assert!(String::from_utf8_lossy(&html).contains("Enter the 6 Characters."));
         assert!(!String::from_utf8_lossy(&html).contains(&real));
         let png = request(&router, "GET", "/captcha.png", &id, "").await;
         assert_eq!(png.status(), 200);
@@ -479,10 +554,10 @@ mod tests {
         assert!(content.headers()[header::CONTENT_SECURITY_POLICY]
             .to_str()
             .unwrap()
-            .contains("script-src 'sha256-"));
+            .contains("style-src 'sha256-"));
         assert_eq!(
             &to_bytes(content.into_body(), 100_000).await.unwrap()[..],
-            HTML.as_bytes()
+            HTML.replace("\r\n", "\n").as_bytes()
         );
         let reset = request(&router, "POST", "/reset", &access, "").await;
         assert_eq!(reset.status(), 303);
@@ -503,7 +578,7 @@ mod tests {
         let state = Arc::new(AppState::new(true, Difficulty::Motion));
         let router = app(state.clone());
         {
-            let mut sessions = state.sessions.lock().unwrap();
+            let sessions = &mut state.store.lock().unwrap().sessions;
             sessions.insert("test".into(), Session::challenge("PRVAL3".into(), vec![0]));
             let mut expired = Session::access();
             expired.expires_at = Instant::now() - Duration::from_secs(1);
@@ -547,11 +622,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn expired_answer_is_rejected_without_an_image_request() {
+        let state = Arc::new(AppState::new(false, Difficulty::Motion));
+        let mut old = Session::challenge("PRVAL3".into(), vec![0]);
+        old.expires_at = Instant::now() - Duration::from_secs(1);
+        state
+            .store
+            .lock()
+            .unwrap()
+            .sessions
+            .insert("old".into(), old);
+        let router = app(state.clone());
+        let result = request(&router, "POST", "/verify", "old", "answer=prval3").await;
+        assert_eq!(result.headers()[header::LOCATION], "/?error=captcha");
+        assert!(state.store.lock().unwrap().sessions.is_empty());
+    }
+
+    #[tokio::test]
     async fn session_cap_and_refresh() {
         let state = Arc::new(AppState::new(false, Difficulty::Motion));
         let router = app(state.clone());
         {
-            let mut sessions = state.sessions.lock().unwrap();
+            let sessions = &mut state.store.lock().unwrap().sessions;
             for i in 0..MAX_SESSIONS {
                 sessions.insert(i.to_string(), Session::challenge("PRVAL3".into(), vec![0]));
             }
@@ -562,7 +654,166 @@ mod tests {
         );
         let refresh = request(&router, "GET", "/", "0", "").await;
         assert_eq!(refresh.status(), 200);
-        assert!(!state.sessions.lock().unwrap().contains_key("0"));
-        assert_eq!(state.sessions.lock().unwrap().len(), MAX_SESSIONS);
+        assert!(!state.store.lock().unwrap().sessions.contains_key("0"));
+        assert_eq!(state.store.lock().unwrap().sessions.len(), MAX_SESSIONS);
+    }
+    #[test]
+    fn render_limits_release_slots_and_preserve_existing_challenges() {
+        let state = Arc::new(AppState::new(false, Difficulty::Motion));
+        let ip = IpAddr::from([192, 0, 2, 1]);
+        let reserve = || RenderSlot::reserve(state.clone(), ip, "");
+        let slots: Vec<_> = (0..MAX_RENDERERS).map(|_| reserve().unwrap()).collect();
+        assert!(matches!(reserve(), Err(Rejection::Busy)));
+        drop(slots);
+        for _ in MAX_RENDERERS..CHALLENGES_PER_MINUTE {
+            drop(reserve().unwrap());
+        }
+        state
+            .store
+            .lock()
+            .unwrap()
+            .sessions
+            .insert("kept".into(), Session::challenge("PRVAL3".into(), vec![1]));
+        assert!(matches!(
+            RenderSlot::reserve(state.clone(), ip, "kept"),
+            Err(Rejection::Limited(1..=60))
+        ));
+        assert!(state.store.lock().unwrap().current("kept").is_some());
+        drop(RenderSlot::reserve(state.clone(), IpAddr::from([192, 0, 2, 2]), "").unwrap());
+        state.store.lock().unwrap().recent.get_mut(&ip).unwrap()[0] = Instant::now() - WINDOW;
+        drop(reserve().unwrap());
+        assert_eq!(state.store.lock().unwrap().rendering, 0);
+    }
+
+    #[tokio::test]
+    async fn worker_probe_and_browser_origins() {
+        let state = Arc::new(AppState::new(true, Difficulty::Motion));
+        let router = app(state.clone());
+        let probe = axum::http::Request::builder()
+            .uri("/captcha.png")
+            .header(header::HOST, "container")
+            .body(Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(probe).await.unwrap();
+        assert_eq!(response.status(), 404);
+        assert_eq!(
+            response.headers()[header::STRICT_TRANSPORT_SECURITY],
+            "max-age=86400"
+        );
+        for (host, origin, site, expected) in [
+            ("container", "https://andrewcanepa.com", "same-origin", 303),
+            ("container", "null", "same-origin", 303),
+            ("container", "null", "cross-site", 403),
+            ("container", "https://example.org", "same-origin", 403),
+            ("container", "https://andrewcanepa.com", "same-site", 403),
+            ("localhost:65536", "null", "same-origin", 400),
+            ("untrusted.invalid", "null", "same-origin", 400),
+        ] {
+            let req = axum::http::Request::builder()
+                .method("POST")
+                .uri("/reset")
+                .header(header::HOST, host)
+                .header(header::ORIGIN, origin)
+                .header("sec-fetch-site", site)
+                .body(Body::empty())
+                .unwrap();
+            let r = router.clone().oneshot(req).await.unwrap();
+            assert_eq!(r.status(), expected);
+            assert_eq!(r.headers()[header::X_FRAME_OPTIONS], "DENY");
+            assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
+        }
+        let mut headers = HeaderMap::new();
+        let socket = IpAddr::from([127, 0, 0, 1]);
+        headers.insert("cf-connecting-ip", HeaderValue::from_static("192.0.2.1"));
+        headers.insert("x-forwarded-proto", HeaderValue::from_static("https"));
+        headers.insert(header::HOST, HeaderValue::from_static("localhost"));
+        assert_eq!(state.site.peer(&headers, socket), socket);
+        headers.insert(header::HOST, HeaderValue::from_static("container"));
+        assert_eq!(
+            state.site.peer(&headers, socket),
+            IpAddr::from([192, 0, 2, 1])
+        );
+    }
+
+    #[tokio::test]
+    async fn reject_invalid_forms_without_consuming_the_session() {
+        let state = Arc::new(AppState::new(false, Difficulty::Motion));
+        state
+            .store
+            .lock()
+            .unwrap()
+            .sessions
+            .insert("valid".into(), Session::challenge("PRVAL3".into(), vec![1]));
+        let router = app(state.clone());
+        for path in ["/reset", "/verify"] {
+            for (body, status) in [
+                ("answer=x&answer=y", 400),
+                ("answer=%ff", 400),
+                (&"a".repeat(web::MAX_FORM_BYTES + 1), 413),
+            ] {
+                assert_eq!(
+                    request(&router, "POST", path, "valid", body).await.status(),
+                    status
+                );
+            }
+            let req = axum::http::Request::builder()
+                .method("POST")
+                .uri(path)
+                .header(header::HOST, "localhost")
+                .header(header::COOKIE, format!("{COOKIE}=valid"))
+                .header(header::CONTENT_TYPE, "text/plain")
+                .body(Body::from("answer=PRVAL3"))
+                .unwrap();
+            assert_eq!(router.clone().oneshot(req).await.unwrap().status(), 415);
+        }
+        assert!(state.store.lock().unwrap().current("valid").is_some());
+    }
+
+    #[tokio::test]
+    async fn cached_pages_have_matching_gzip_and_style_hashes() {
+        use base64::engine::general_purpose::STANDARD;
+        use flate2::read::GzDecoder;
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+        for page in [&web::CHALLENGE, &web::RETRY, &web::CONTENT] {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                header::ACCEPT_ENCODING,
+                HeaderValue::from_static("gzip;q=0"),
+            );
+            let r = page.response(&headers);
+            assert!(!r.headers().contains_key(header::CONTENT_ENCODING));
+            let policy = r.headers()[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .to_owned();
+            let raw = to_bytes(r.into_body(), 100_000).await.unwrap();
+            let css = std::str::from_utf8(&raw)
+                .unwrap()
+                .split_once("<style>")
+                .unwrap()
+                .1
+                .split_once("</style>")
+                .unwrap()
+                .0;
+            let hash = STANDARD.encode(Sha256::digest(css.as_bytes()));
+            assert!(policy.contains(&format!("style-src 'sha256-{hash}'")));
+            assert!(policy.contains("script-src 'none'") && !policy.contains("unsafe-inline"));
+            headers.insert(
+                header::ACCEPT_ENCODING,
+                HeaderValue::from_static("br, gzip;q=0.8"),
+            );
+            let r = page.response(&headers);
+            assert_eq!(r.headers()[header::CONTENT_ENCODING], "gzip");
+            assert_eq!(r.headers()[header::VARY], "Accept-Encoding");
+            let gz = to_bytes(r.into_body(), 100_000).await.unwrap();
+            let mut decoded = Vec::new();
+            GzDecoder::new(&gz[..]).read_to_end(&mut decoded).unwrap();
+            assert_eq!(decoded, raw);
+        }
+        let router = app(Arc::new(AppState::new(false, Difficulty::Motion)));
+        let r = request(&router, "GET", "/favicon.svg", "", "").await;
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "image/svg+xml");
     }
 }

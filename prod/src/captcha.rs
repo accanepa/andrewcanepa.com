@@ -8,6 +8,9 @@ use std::{collections::HashMap, error::Error, f32::consts::TAU, sync::OnceLock};
 
 pub const CHARACTERS: &[u8] = b"PRVALMNTXY345";
 pub const LENGTH: usize = 6;
+pub const CHALLENGE_TTL: u64 = 11; // Seconds
+const _: () = assert!(CHALLENGE_TTL >= 1 && CHALLENGE_TTL <= 86_400);
+
 pub const WIDTH: usize = 320;
 pub const HEIGHT: usize = 105;
 const SCALE: usize = 2;
@@ -16,6 +19,8 @@ const H: usize = HEIGHT * SCALE;
 const FRAMES: usize = 24;
 const MAX_LAYOUT_ATTEMPTS: usize = 32;
 const PALETTE_COLORS: usize = 96;
+// Fraction of the distance from each ink tone to its corresponding background tone.
+const MOTION_INK_BLEND: f64 = 0.45;
 
 type Color = [u8; 3];
 type GenResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
@@ -191,7 +196,7 @@ fn sample(mask: &[u8], w: usize, h: usize, x: f32, y: f32) -> u8 {
     sum.round().clamp(0.0, 255.0) as u8
 }
 
-fn glyph(ch: u8, index: usize, profile: Profile, palette: Palette, rng: &mut impl Rng) -> Glyph {
+fn glyph_mask(ch: u8, profile: Profile, rng: &mut impl Rng) -> GrayImage {
     let font = fonts().choose(rng).expect("fonts available");
     let (m, raw) = font.rasterize(ch as char, px(random(rng, 61.0, 69.0)) as f32);
     let shear = random(rng, -profile.shear, profile.shear);
@@ -231,7 +236,12 @@ fn glyph(ch: u8, index: usize, profile: Profile, palette: Palette, rng: &mut imp
     let height = px(random(rng, 54.0, 60.0)) as u32;
     let width = ((cropped.width() as f32 * height as f32 / cropped.height() as f32).round() as u32)
         .clamp(px(23.0) as u32, px(41.0) as u32);
-    let mask = imageops::resize(&cropped, width, height, imageops::FilterType::Lanczos3);
+    imageops::resize(&cropped, width, height, imageops::FilterType::Lanczos3)
+}
+
+// Only the ribbon modes need coverage weights and per-glyph motion parameters.
+fn glyph(ch: u8, index: usize, profile: Profile, palette: Palette, rng: &mut impl Rng) -> Glyph {
+    let mask = glyph_mask(ch, profile, rng);
     let mass = mask.as_raw().iter().map(|v| *v as f64).sum();
     Glyph {
         mask,
@@ -423,6 +433,7 @@ fn render(
     textures: &[Vec<Color>; 2],
     p: Palette,
 ) -> Vec<Color> {
+    assert_eq!(glyphs.len(), geo.positions.len());
     let mut frame = base.to_vec();
     for (g, &(x0, y0)) in glyphs.iter().zip(&geo.positions) {
         for (i, &alpha) in g.mask.as_raw().iter().enumerate() {
@@ -584,6 +595,24 @@ fn encode(
     Ok(out)
 }
 
+fn motion_colors(p: Palette, blend: f64) -> [Color; 4] {
+    let paper = p.background;
+    let noise = tone(paper, -70);
+    let tint = |ink: Color, target: Color| -> Color {
+        std::array::from_fn(|i| {
+            let value = f64::from(ink[i]);
+            // Match Python's round() for halfway values.
+            (value + (f64::from(target[i]) - value) * blend).round_ties_even() as u8
+        })
+    };
+    [
+        paper,
+        noise,
+        tint(tone(paper, -45), paper),
+        tint(tone(p.ink[0], 45), noise),
+    ]
+}
+
 fn motion(answer: &str, p: Palette, rng: &mut impl Rng) -> GenResult<Vec<u8>> {
     const GW: usize = WIDTH / 2;
     const GH: usize = HEIGHT.div_ceil(2);
@@ -594,24 +623,19 @@ fn motion(answer: &str, p: Palette, rng: &mut impl Rng) -> GenResult<Vec<u8>> {
     bg.iter_mut().for_each(|v| *v = if *v < 99 { 1 } else { 0 });
     ink.iter_mut()
         .for_each(|v| *v = if *v < 135 { 3 } else { 2 });
-    let colors = [
-        p.background,
-        tone(p.background, -70),
-        tone(p.background, -45),
-        tone(p.ink[0], 45),
-    ];
+    let colors = motion_colors(p, MOTION_INK_BLEND);
     let mut stencil = vec![false; WIDTH * HEIGHT];
     let mut phases = [0.0; LENGTH];
     for (i, ch) in answer.bytes().enumerate() {
-        let g = glyph(ch, i, BALANCED, p, rng);
+        let mask = glyph_mask(ch, BALANCED, rng);
         let mask = imageops::resize(
-            &g.mask,
-            (g.mask.width() as f32 / SCALE as f32).round() as u32,
+            &mask,
+            (mask.width() as f32 / SCALE as f32).round_ties_even() as u32,
             57,
             imageops::FilterType::Lanczos3,
         );
         let x = (WIDTH as f32 * (i as f32 + 0.5) / LENGTH as f32 - mask.width() as f32 / 2.0)
-            .round() as usize;
+            .round_ties_even() as usize;
         for (xx, yy, v) in mask.enumerate_pixels() {
             stencil[(yy as usize + 24) * WIDTH + x + xx as usize] = v[0] >= 128;
         }
@@ -730,6 +754,21 @@ mod tests {
             previous = data;
         }
         assert!(differing > 1);
+    }
+    #[test]
+    fn motion_palettes_match_poc() {
+        // Reference ink values from poc/captcha.py with a 50% blend.
+        let expected = [
+            [[214, 220, 216], [120, 132, 131]],
+            [[214, 218, 224], [118, 128, 142]],
+            [[222, 216, 208], [136, 128, 120]],
+        ];
+        for (p, [light, dark]) in PALETTES.into_iter().zip(expected) {
+            let paper = p.background;
+            let noise = tone(paper, -70);
+            assert_eq!(motion_colors(p, 0.5), [paper, noise, light, dark]);
+            assert_eq!(motion_colors(p, 1.0), [paper, noise, paper, noise]);
+        }
     }
     #[test]
     fn motion_apng_contract() {

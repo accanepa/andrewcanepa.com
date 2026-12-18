@@ -32,7 +32,7 @@ MAX_LAYOUT_ATTEMPTS = 32
 PALETTE_COLORS = 96
 # Fraction of the distance each ink tone moves toward its background tone.
 # Set to 0.0 for the original colors. Larger values make the code fainter.
-MOTION_INK_BLEND = 0.50
+MOTION_INK_BLEND = 0.45
 
 FONT_CANDIDATES = (
     "DejaVuSans-Bold.ttf",

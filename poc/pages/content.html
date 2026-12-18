@@ -56,13 +56,7 @@
             text-decoration: underline
         }
 
-        button {
-            font: inherit;
-            cursor: pointer
-        }
-
         a:focus-visible,
-        button:focus-visible,
         summary:focus-visible {
             outline: 3px solid var(--accent);
             outline-offset: 4px
@@ -181,8 +175,7 @@
             display: none
         }
 
-        .menu summary,
-        .restart {
+        .menu summary {
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -207,8 +200,7 @@
             transform: rotate(180deg)
         }
 
-        .menu summary:hover,
-        .restart:hover {
+        .menu summary:hover {
             background: #193e43;
             border-color: #4b8987
         }
@@ -793,15 +785,6 @@
                 background: var(--panel);
                 color: var(--accent)
             }
-
-            .nav-links form {
-                grid-column: 1 / -1;
-                margin-top: 4px
-            }
-
-            .restart {
-                width: 100%
-            }
         }
 
         @media(max-width:900px) {
@@ -986,15 +969,6 @@
                 <a href="#credentials">Credentials</a>
                 <a href="#github">GitHub</a>
                 <a href="#contact">Contact</a>
-                <form action="/reset" method="post">
-                    <button class="restart" type="submit">
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                            stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                            <path d="M3 4v6h6M3 10a9 9 0 1 1 1 7" />
-                        </svg>
-                        Restart CAPTCHA
-                    </button>
-                </form>
             </nav>
         </div>
     </header>

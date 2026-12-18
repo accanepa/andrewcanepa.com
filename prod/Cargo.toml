@@ -8,7 +8,9 @@ publish = false
 [dependencies]
 axum = "=0.8.6"
 base64 = "=0.22.1"
+flate2 = "=1.1.11"
 fontdue = "=0.9.3"
+form_urlencoded = "=1.2.3"
 image = { version = "=0.25.8", default-features = false }
 png = "=0.17.16"
 rand = "=0.8.8"
