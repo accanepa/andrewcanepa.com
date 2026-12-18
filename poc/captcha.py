@@ -19,6 +19,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageStat
 # this could be tested more...
 CHARACTERS = "PRVALMNTXY345"
 LENGTH = 6
+CHALLENGE_TTL = 11  # Seconds
+if not 1 <= CHALLENGE_TTL <= 86400:
+    raise ValueError("CHALLENGE_TTL must be between 1 and 86400 seconds.")
+
 WIDTH = 320
 HEIGHT = 105
 SCALE = 2
@@ -26,6 +30,9 @@ DEFAULT_DIFFICULTY = "motion"
 RNG = secrets.SystemRandom()
 MAX_LAYOUT_ATTEMPTS = 32
 PALETTE_COLORS = 96
+# Fraction of the distance each ink tone moves toward its background tone.
+# Set to 0.0 for the original colors. Larger values make the code fainter.
+MOTION_INK_BLEND = 0.50
 
 FONT_CANDIDATES = (
     "DejaVuSans-Bold.ttf",
@@ -175,10 +182,11 @@ def _available_fonts() -> tuple[str, ...]:
     names = []
     for name in FONT_CANDIDATES:
         try:
-            ImageFont.truetype(name, size=32)
+            font = ImageFont.truetype(name, size=32)
         except OSError:
             continue
-        names.append(name)
+        # Keep the resolved path so Pillow need not scan font directories per glyph.
+        names.append(font.path)
     return tuple(names)
 
 
@@ -189,8 +197,8 @@ def _font(size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default(size=size)
 
 
-def _glyph(character: str, index: int, profile: Difficulty, palette: Palette) -> Glyph:
-    """Create a distinct glyph, then assign independent motion parameters."""
+def _glyph_mask(character: str, profile: Difficulty) -> Image.Image:
+    """Render a fresh randomized mask for either animation style."""
     font = _font(_px(RNG.uniform(61, 69)))
     left, top, right, bottom = font.getbbox(character)
     padding = _px(10)
@@ -218,8 +226,12 @@ def _glyph(character: str, index: int, profile: Difficulty, palette: Palette) ->
 
     target_h = _px(RNG.uniform(54, 60))
     target_w = min(_px(41), max(_px(23), round(mask.width * target_h / mask.height)))
-    mask = mask.resize((target_w, target_h), Image.Resampling.LANCZOS)
+    return mask.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
+
+def _glyph(character: str, index: int, profile: Difficulty, palette: Palette) -> Glyph:
+    """Only the ribbon modes need per glyph motion parameters and coverage weights."""
+    mask = _glyph_mask(character, profile)
     return Glyph(
         mask=mask,
         center_x=WIDTH / LENGTH * (index + 0.5) + RNG.uniform(-1.5, 1.5),
@@ -291,7 +303,7 @@ def _frame_geometry(
     upper_anchors = []
     lower_anchors = []
 
-    for glyph, box in zip(glyphs, boxes):
+    for glyph, box in zip(glyphs, boxes, strict=True):
         x = (box[0] + box[2]) / (2 * SCALE)
         top = box[1] / SCALE
         height = glyph.mask.height / SCALE
@@ -342,7 +354,7 @@ def _validate_sequence(
             geometry.occluders[0].mask, geometry.occluders[1].mask
         )
 
-        for i, (glyph, box) in enumerate(zip(glyphs, geometry.boxes)):
+        for i, (glyph, box) in enumerate(zip(glyphs, geometry.boxes, strict=True)):
             local = obscured.crop(box)
             visible = ImageChops.multiply(glyph.mask, ImageChops.invert(local))
             hidden_fraction = 1.0 - _mass(visible) / glyph.weight
@@ -409,10 +421,10 @@ def _render(
 ) -> Image.Image:
     """Flatten glyphs and foreground into one raster frame."""
     canvas = base.copy()
-    for glyph, box in zip(glyphs, geometry.boxes):
+    for glyph, box in zip(glyphs, geometry.boxes, strict=True):
         canvas.paste(glyph.ink, box, glyph.mask)
 
-    for occluder, texture in zip(geometry.occluders, textures):
+    for occluder, texture in zip(geometry.occluders, textures, strict=True):
         # Depth cue: a subtle shadow beneath the opaque foreground object.
         shadow = ImageChops.offset(occluder.mask, 0, _px(1.0))
         shadow = shadow.filter(ImageFilter.BoxBlur(_px(0.75)))
@@ -428,6 +440,17 @@ def _render(
     return canvas.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
 
 
+def _motion_colors(palette: Palette) -> list[int]:
+    """Keep the noise unchanged and blend each ink tone toward the matching shade."""
+    paper = palette.background
+    noise = _tone(paper, -70)
+    light = _tone(paper, -45)
+    dark = _tone(palette.ink[0], 45)
+    ink = [round(value + (target - value) * MOTION_INK_BLEND)
+           for value, target in zip(light + dark, paper + noise, strict=True)]
+    return [*paper, *noise, *ink]
+
+
 def _motion_captcha(answer: str, palette: Palette) -> bytes:
     """Stationary characters with moving ink texture and a narrow traveling gap."""
     grid = (WIDTH // 2, (HEIGHT + 1) // 2)
@@ -437,14 +460,12 @@ def _motion_captcha(answer: str, palette: Palette) -> bytes:
     # Keep the background still to reduce visual distraction.
     bg = field().point(lambda v: 1 if v < 99 else 0)
     ink = field().point(lambda v: 3 if v < 135 else 2)
-    colors = [*palette.background, *_tone(palette.background, -70),
-              *_tone(palette.background, -45), *_tone(palette.ink[0], 45)]
+    colors = _motion_colors(palette)
     stencil = Image.new("L", (WIDTH, HEIGHT))
     phases = []
     for i, ch in enumerate(answer):
-        glyph = _glyph(ch, i, DIFFICULTIES["balanced"], palette)
-        mask = glyph.mask.resize((round(glyph.mask.width / SCALE), 57),
-                                 Image.Resampling.LANCZOS)
+        mask = _glyph_mask(ch, DIFFICULTIES["balanced"])
+        mask = mask.resize((round(mask.width / SCALE), 57), Image.Resampling.LANCZOS)
         mask = mask.point(lambda v: 255 if v >= 128 else 0)
         x = round(WIDTH * (i + 0.5) / LENGTH - mask.width / 2)
         stencil.paste(mask, (x, 24))
