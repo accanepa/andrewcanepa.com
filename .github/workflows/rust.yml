@@ -287,9 +287,36 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           ./node_modules/.bin/wrangler --version
           echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Install the Docker credential helper
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gnupg pass tree golang-docker-credential-helpers
+          command -v docker-credential-pass
       - name: Publish exact image and Worker
         working-directory: cloudflare
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: bash deploy.sh
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          # Keep Docker's configuration, the password store, and its disposable
+          # encryption key in a private memory backed directory for this step.
+          auth_dir=$(mktemp -d /dev/shm/cloudflare.XXXXXXXX)
+          export GNUPGHOME="$auth_dir/gnupg"
+          export PASSWORD_STORE_DIR="$auth_dir/pass"
+          export DOCKER_CONFIG="$auth_dir/docker"
+          cleanup() {
+            gpgconf --kill gpg-agent >/dev/null 2>&1 || true
+            rm -rf -- "$auth_dir"
+          }
+          trap cleanup EXIT
+          mkdir -m 700 "$GNUPGHOME" "$PASSWORD_STORE_DIR" "$DOCKER_CONFIG"
+
+          identity='Docker CI <docker-ci@example.invalid>'
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --quick-generate-key "$identity" default default 1d
+          pass init "$identity" >/dev/null
+          printf '%s\n' '{"credHelpers":{"registry.cloudflare.com":"pass"}}' > "$DOCKER_CONFIG/config.json"
+          bash deploy.sh
